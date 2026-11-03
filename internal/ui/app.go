@@ -670,7 +670,8 @@ func pane(content string, w, h int, focused bool) string {
 	if focused {
 		style = style.BorderForeground(colAccent)
 	}
-	return style.Width(innerW).Height(innerH).Render(strings.Join(lines, "\n"))
+	// lipgloss v2 Width/Height describe the whole block, border included.
+	return style.Width(w).Height(h).Render(strings.Join(lines, "\n"))
 }
 
 // ---- dashboard ----------------------------------------------------------
@@ -706,7 +707,7 @@ func (m *Model) header(w int) string {
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(colBorder).
 		Padding(0, 1).
-		Width(maxInt(w-4, 20))
+		Width(w)
 	return style.Render(body)
 }
 
@@ -771,19 +772,29 @@ func (m *Model) browseView() string {
 func (m *Model) categoriesContent(width, height int) string {
 	rows := []string{boldStyle.Render("CATEGORIES")}
 	for i, c := range m.report.Categories {
-		reclaim := c.Safe + c.Review
-		line := fmt.Sprintf("%s %-12s %8s", glyphFor(string(c.Category)), c.Category, render.Bytes(c.Size))
-		switch {
-		case i == m.catIdx && m.focus == focusCats:
-			line = cursorStyle.Bold(true).Render(pad("▸ "+line, width))
-		case i == m.catIdx:
-			line = cursorStyle.Render(pad(line, width))
-		case reclaim > 0:
-			line = textStyle.Render(line)
-		default:
-			line = faintStyle.Render(line)
+		selected := i == m.catIdx
+		cursor := "  "
+		if selected && m.focus == focusCats {
+			cursor = "▸ "
 		}
-		rows = append(rows, line)
+		nameW := width - len(cursor) - 10
+		if nameW < 6 {
+			nameW = 6
+		}
+		name := pad(truncate(string(c.Category), nameW), nameW)
+		plain := fmt.Sprintf("%s%s %s %7s", cursor, glyphFor(string(c.Category)), name, render.Bytes(c.Size))
+		reclaim := c.Safe + c.Review
+		switch {
+		case selected && m.focus == focusCats:
+			plain = cursorStyle.Bold(true).Render(pad(plain, width))
+		case selected:
+			plain = cursorStyle.Render(pad(plain, width))
+		case reclaim > 0:
+			plain = textStyle.Render(plain)
+		default:
+			plain = faintStyle.Render(plain)
+		}
+		rows = append(rows, plain)
 	}
 	if len(rows) > height {
 		rows = rows[:height]
@@ -826,7 +837,7 @@ func (m *Model) targetsContent(width, height int) string {
 			tail = " " + b
 		}
 		headPlain := selGlyph + lockGlyph + fmt.Sprintf("%8s ", render.Bytes(t.Size)) + riskGlyph + " "
-		titleW := width - len(headPlain) - len(tail) - 1
+		titleW := width - len(headPlain) - len(tail)
 		if titleW < 8 {
 			titleW = 8
 			tail = ""
@@ -1121,11 +1132,4 @@ func clamp(v, lo, hi int) int {
 		return hi
 	}
 	return v
-}
-
-func maxInt(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }
