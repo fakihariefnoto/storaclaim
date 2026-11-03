@@ -76,14 +76,19 @@ Useful flags: `--root`, `--category`, `--platform ios|android`, `--min-size 500M
 | Key | Action |
 |---|---|
 | `↑ ↓ j k` | move |
-| `tab` | switch pane |
+| `tab` | switch pane (categories ↔ targets) |
+| `enter` | open details (then `c` claims that target) |
 | `space` | select / unselect |
+| `c` | claim selected, or the focused target (type `RECLAIM`) |
 | `s` / `a` | select safe in category / everywhere |
-| `c` | reclaim selected (type `RECLAIM`) |
+| `u` | clear selection |
 | `o` | open the owning tool (`ocsa`) |
 | `r` | rescan |
 | `?` | help |
 | `q` | quit |
+
+The TUI runs in the alternate screen, so it owns the whole window and your
+shell history stays where it was.
 
 ## Configuration
 

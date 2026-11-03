@@ -393,6 +393,14 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.state = stateBrowse
 		case " ":
 			m.toggle(m.currentTarget())
+		case "c":
+			if t := m.currentTarget(); m.selectable(t) {
+				m.selected[t.ID] = true
+			}
+			m.state = stateBrowse
+			return m.beginConfirm()
+		case "o":
+			return m.handoff()
 		case "q":
 			return tea.Quit
 		}
@@ -519,9 +527,15 @@ func (m *Model) selectAllSafe() {
 }
 
 func (m *Model) beginConfirm() tea.Cmd {
+	if len(m.selected) == 0 {
+		if t := m.currentTarget(); m.selectable(t) {
+			m.selected[t.ID] = true
+			m.status = "selected " + t.Title + " (" + render.Bytes(t.Size) + ")"
+		}
+	}
 	sel := m.selectedTargets()
 	if len(sel) == 0 {
-		m.status = "nothing selected — space toggles a target, s selects safe ones"
+		m.status = "nothing to claim here — protected or owned by another tool"
 		return nil
 	}
 	plan, err := clean.BuildPlan(sel, m.cfg, false)
@@ -590,20 +604,29 @@ func (m *Model) handoff() tea.Cmd {
 func (m *Model) View() tea.View {
 	switch m.state {
 	case stateScanning:
-		return tea.NewView(m.fitScreen(m.centered(m.scanBox())))
+		return m.frame(m.centered(m.scanBox()))
 	case stateCleaning:
-		return tea.NewView(m.fitScreen(m.centered(m.cleaningBox())))
+		return m.frame(m.centered(m.cleaningBox()))
 	case stateHelp:
-		return tea.NewView(m.fitScreen(m.centered(m.helpView())))
+		return m.frame(m.centered(m.helpView()))
 	case stateConfirm:
-		return tea.NewView(m.fitScreen(m.centered(m.confirmView())))
+		return m.frame(m.centered(m.confirmView()))
 	case stateResult:
-		return tea.NewView(m.fitScreen(m.centered(m.resultView())))
+		return m.frame(m.centered(m.resultView()))
 	case stateDetail:
-		return tea.NewView(m.fitScreen(m.detailView()))
+		return m.frame(m.detailView())
 	default:
-		return tea.NewView(m.fitScreen(m.browseView()))
+		return m.frame(m.browseView())
 	}
+}
+
+// frame wraps content in a full-screen alt-screen view. Without AltScreen the
+// TUI renders inline and leaves the previous shell history scrollable above it.
+func (m *Model) frame(s string) tea.View {
+	v := tea.NewView(m.fitScreen(s))
+	v.AltScreen = true
+	v.WindowTitle = "storaclaim"
+	return v
 }
 
 // ---- exact sizing -------------------------------------------------------
@@ -713,8 +736,8 @@ func (m *Model) header(w int) string {
 
 func (m *Model) footer(w int) string {
 	keys := [][2]string{
-		{"↑↓", "move"}, {"tab", "pane"}, {"space", "select"}, {"s", "safe"}, {"c", "clean"},
-		{"?", "help"}, {"q", "quit"},
+		{"space", "select"}, {"c", "claim"}, {"enter", "details"},
+		{"s", "safe"}, {"tab", "pane"}, {"?", "help"}, {"q", "quit"},
 	}
 	var parts []string
 	for _, k := range keys {
@@ -754,9 +777,11 @@ func (m *Model) browseView() string {
 
 	inspectorH := 0
 	switch {
-	case body >= 20:
+	case body >= 24:
+		inspectorH = 10
+	case body >= 18:
 		inspectorH = 9
-	case body >= 15:
+	case body >= 12:
 		inspectorH = 7
 	}
 	left := pane(m.categoriesContent(leftW-2, body-2), leftW, body, m.focus == focusCats)
@@ -836,7 +861,8 @@ func (m *Model) targetsContent(width, height int) string {
 		if b := t.Platform.Badge(); b != "" {
 			tail = " " + b
 		}
-		headPlain := selGlyph + lockGlyph + fmt.Sprintf("%8s ", render.Bytes(t.Size)) + riskGlyph + " "
+		action := pad(actionShort(t), 7)
+		headPlain := selGlyph + lockGlyph + fmt.Sprintf("%8s ", render.Bytes(t.Size)) + riskGlyph + " " + action
 		titleW := width - len(headPlain) - len(tail)
 		if titleW < 8 {
 			titleW = 8
@@ -891,7 +917,12 @@ func (m *Model) inspectorContent(width int) string {
 	if t == nil {
 		return faintStyle.Render("no target — tab to the category pane")
 	}
-	return m.facts(t, width)
+	body := m.facts(t, width)
+	hint := "space select · c claim · enter details"
+	if t.DelegatedTo != "" {
+		hint = "o open " + t.DelegatedTo + " · enter details"
+	}
+	return body + "\n" + faintStyle.Render(truncate(hint, width))
 }
 
 func (m *Model) scanBox() string {
@@ -1053,7 +1084,10 @@ func (m *Model) detailView() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render(" "+string(t.Category)+" · "+truncate(t.Title, boxW-10)) + "\n\n")
 	b.WriteString(m.facts(t, boxW-2))
-	b.WriteString("\n\n " + faintStyle.Render("space select · o open owner · esc back · q quit"))
+	b.WriteString("\n\n " + keyStyle.Render("space") + faintStyle.Render(" select · ") +
+		keyStyle.Render("c") + faintStyle.Render(" claim now · ") +
+		keyStyle.Render("o") + faintStyle.Render(" open owner · ") +
+		keyStyle.Render("esc") + faintStyle.Render(" back"))
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(colAccent).
@@ -1066,12 +1100,12 @@ func (m *Model) helpView() string {
 	rows := [][2]string{
 		{"↑ ↓ j k", "move cursor"},
 		{"tab", "switch pane (categories ↔ targets)"},
-		{"enter", "open target details"},
+		{"enter", "open details (c claims the target there)"},
 		{"space", "select / unselect target"},
 		{"s", "select all safe in this category"},
 		{"a", "select all safe everywhere"},
 		{"u", "clear selection"},
-		{"c", "reclaim selected (type RECLAIM)"},
+		{"c", "claim selected, or the focused target"},
 		{"o", "hand off to the owning tool (ocsa)"},
 		{"r", "rescan"},
 		{"?", "this help"},

@@ -37,6 +37,20 @@ func actionExplanation(t *model.Target) string {
 	}
 }
 
+// actionShort is the one-word column shown in the target list.
+func actionShort(t *model.Target) string {
+	switch t.Action {
+	case model.ActionCompact:
+		return "vacuum"
+	case model.ActionPrune:
+		return "prune"
+	case model.ActionDelegate:
+		return "ocsa"
+	default:
+		return "trash"
+	}
+}
+
 // kv renders one aligned label/value row and wraps long values.
 func kv(label, value string, width int) string {
 	if value == "" {
@@ -92,7 +106,6 @@ func (m *Model) facts(t *model.Target, width int) string {
 		modified = "modified " + render.Age(t.Modified)
 	}
 	add("size", fmt.Sprintf("%s · %d files · %s", render.Bytes(t.Size), t.Files, modified))
-	add("what", t.Title)
 	add("where", render.Path(t.Path, home()))
 	add("risk", t.Risk.String()+" — "+riskExplanation(t))
 	add("effect", actionExplanation(t))

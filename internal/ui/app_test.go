@@ -6,6 +6,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/fakihariefnoto/storaclaim/internal/config"
 	"github.com/fakihariefnoto/storaclaim/internal/model"
@@ -53,7 +54,7 @@ func browseModel() *Model {
 
 func TestBrowseViewRenders(t *testing.T) {
 	m := browseModel()
-	out := m.View().Content
+	out := ansi.Strip(m.View().Content)
 	for _, want := range []string{"CATEGORIES", "apple", "SwiftUI preview cache"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("view missing %q\n%s", want, out)

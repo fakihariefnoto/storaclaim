@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // Every screen must fit the terminal: a frame taller than the window scrolls
@@ -66,7 +67,7 @@ func TestInspectorExplainsRiskAndEffect(t *testing.T) {
 	m := browseModel()
 	m.width, m.height = 120, 40
 	content := m.inspectorContent(80)
-	for _, want := range []string{"size", "what", "where", "risk", "effect", "regenerable"} {
+	for _, want := range []string{"size", "where", "risk", "effect", "regenerable", "c claim"} {
 		if !strings.Contains(content, want) {
 			t.Errorf("inspector missing %q:\n%s", want, content)
 		}
@@ -115,5 +116,62 @@ func TestScanBoxCentered(t *testing.T) {
 			t.Fatal("scan content is not centred")
 		}
 		break
+	}
+}
+
+// The TUI must own the window: without AltScreen it renders inline and the
+// previous shell history stays scrollable above it.
+func TestAllViewsUseAltScreen(t *testing.T) {
+	m := browseModel()
+	m.width, m.height = 100, 30
+	states := []state{stateBrowse, stateScanning, stateDetail, stateHelp, stateResult, stateCleaning}
+	m.cleaning = &cleanRun{}
+	for _, st := range states {
+		m.state = st
+		if !m.View().AltScreen {
+			t.Errorf("state %v does not use the alt screen", st)
+		}
+	}
+	m.state = stateBrowse
+	m.selected["a"] = true
+	m.beginConfirm()
+	if !m.View().AltScreen {
+		t.Error("confirm screen does not use the alt screen")
+	}
+}
+
+func TestClaimWithoutSelectionUsesFocusedTarget(t *testing.T) {
+	m := browseModel()
+	m.selected = map[string]bool{}
+	m.tgtIdx = 0
+	m.beginConfirm()
+	if m.plan == nil || len(m.plan.Targets) != 1 {
+		t.Fatalf("claim did not pick the focused target: %+v", m.plan)
+	}
+	if !m.selected["a"] {
+		t.Fatal("focused target was not selected for the plan")
+	}
+}
+
+func TestDetailCClaimsTarget(t *testing.T) {
+	m := browseModel()
+	m.state = stateDetail
+	m.tgtIdx = 0
+	m.onKey(keyMsg("c"))
+	if m.state != stateConfirm {
+		t.Fatalf("state = %v, want confirm", m.state)
+	}
+	if len(m.plan.Targets) != 1 {
+		t.Fatalf("plan targets = %d", len(m.plan.Targets))
+	}
+}
+
+func TestTargetListShowsActionColumn(t *testing.T) {
+	m := browseModel()
+	content := ansi.Strip(m.targetsContent(80, 10))
+	for _, want := range []string{"trash", "prune"} {
+		if !strings.Contains(content, want) {
+			t.Errorf("target list missing action %q:\n%s", want, content)
+		}
 	}
 }
