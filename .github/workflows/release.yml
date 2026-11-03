@@ -1,0 +1,89 @@
+# Release storaclaim: build archives, publish a GitHub release, update the
+# Homebrew tap formula.
+#
+# Triggered by tag, and by workflow_dispatch so a release can be re-run without
+# re-tagging. Nothing runs automatically on push.
+#
+# Needs a repository secret named TAP_GITHUB_TOKEN: a fine-grained PAT with
+# "Contents: read and write" on fakihariefnoto/homebrew-tap. The default
+# GITHUB_TOKEN cannot push to a second repository, which is why this exists.
+
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Version tag to release (e.g. v0.1.0)"
+        required: true
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+env:
+  GO_VERSION: "1.26.x"
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - name: vet
+        run: go vet ./...
+      - name: test
+        run: go test -race -count=1 ./...
+
+  release:
+    name: Release
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Resolve tag
+        id: tag
+        run: |
+          if [ -n "${{ github.event.inputs.tag }}" ]; then
+            echo "tag=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout tag
+        run: git checkout "${{ steps.tag.outputs.tag }}"
+
+      - name: GoReleaser
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          version: latest
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAP_GITHUB_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
+
+  verify:
+    name: Verify formula
+    needs: release
+    runs-on: macos-latest
+    steps:
+      - name: Wait for the tap commit, then install
+        run: |
+          sleep 20
+          brew tap fakihariefnoto/tap
+          brew install fakihariefnoto/tap/storaclaim
+          storaclaim version

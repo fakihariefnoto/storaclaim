@@ -1,0 +1,14 @@
+# Binaries and build output
+/storaclaim
+/dist/
+coverage.txt
+coverage.html
+
+# Editor and OS noise
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Local scan cache
+.storaclaim-cache/

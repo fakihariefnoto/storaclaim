@@ -1,0 +1,79 @@
+version: 2
+
+project_name: storaclaim
+
+before:
+  hooks:
+    - go mod tidy
+    - go test ./...
+
+builds:
+  - id: storaclaim
+    main: .
+    binary: storaclaim
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X main.buildVersion={{.Version}}
+      - -X main.buildCommit={{.FullCommit}}
+      - -X main.buildDate={{.Date}}
+    goos:
+      - darwin
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: storaclaim
+    formats: [tar.gz]
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    files:
+      - LICENSE
+      - README.md
+    # No wrap_in_directory: the Homebrew formula does `bin.install "storaclaim"`
+    # and expects the binary at the archive root.
+
+checksum:
+  name_template: checksums.txt
+
+release:
+  github:
+    owner: fakihariefnoto
+    name: storaclaim
+  draft: false
+  # Not "auto": a 0.x version is a real release here, and goreleaser skips the
+  # Homebrew formula for prereleases.
+  prerelease: false
+
+brews:
+  - name: storaclaim
+    repository:
+      owner: fakihariefnoto
+      name: homebrew-tap
+      token: "{{ .Env.TAP_GITHUB_TOKEN }}"
+    directory: Formula
+    homepage: "https://github.com/fakihariefnoto/storaclaim"
+    description: "Developer storage reclaimer for macOS — scan, explain, safely claim"
+    license: "MIT"
+    install: |
+      bin.install "storaclaim"
+    test: |
+      assert_match "storaclaim", shell_output("#{bin}/storaclaim version")
+
+changelog:
+  use: git
+  groups:
+    - title: Features
+      regexp: '^.*?feat(\(.+\))??!?:.+$'
+      order: 0
+    - title: Fixes
+      regexp: '^.*?fix(\(.+\))??!?:.+$'
+      order: 1
+    - title: Other
+      order: 999

@@ -1,2 +1,125 @@
 # storaclaim
-A CLI helper tool to claim storage and any related to development, made for a Developer who use Mac
+
+**A CLI helper tool to claim storage and any related to development, made for a
+Developer who use Mac.**
+
+Generic cleaners see bytes. `storaclaim` sees intent: it knows which 3.6G `build/`
+directory is regenerable by `flutter build`, which iOS `DeviceSupport` bundle is
+stale, which editor extension versions were left behind by an update, and which
+simulator you are actually using — so it never takes that one away.
+
+```
+░█▀▀░▀█▀░█▀█░█▀▄░█▀█░█▀▀░█░░░█▀█░▀█▀░█▄█
+░▀▀█░░█░░█░█░█▀▄░█▀█░█░░░█░░░█▀█░░█░░█░█
+░▀▀▀░░▀░░▀▀▀░▀░▀░▀░▀░▀▀▀░▀▀▀░▀░▀░▀▀▀░▀░▀
+```
+
+## What it covers
+
+| Ecosystem | Examples |
+|---|---|
+| Apple / Xcode | simulator devices **and runtimes**, `iOS DeviceSupport`, `DerivedData`, `Previews`, Archives, SwiftPM caches |
+| Flutter / Dart | `build/`, `.dart_tool/`, `ios/Pods`, `android/.gradle`, pub cache, dart server |
+| React Native / Expo | `ios/Pods`, `ios/build`, Android build, Metro cache, `.expo`, watchman |
+| Android | SDK NDK/platforms/build-tools, AVD snapshots, Gradle caches, Genymotion images |
+| Go | module cache, build cache |
+| Node / JS | `node_modules`, `.next`/`.nuxt`/`.svelte-kit`, npm/pnpm/bun/yarn caches |
+| Rust | `target/`, cargo registry and git checkouts |
+| Editors | VS Code / Cursor / Windsurf obsolete extension versions and caches |
+| AI agents | Claude Code, Codex, pi, Kilo leftovers — transcripts are danger-risk and age-bounded |
+| OpenCode | **delegated to [`ocsa`](https://github.com/fakihariefnoto/ocsa)** — reported, never touched |
+| Containers | Rancher Desktop VM, Colima, minikube cache |
+
+## Safety model
+
+1. **Dry run is the default.** `clean` prints the plan; nothing moves without `--apply`.
+2. **Guards.** Every target declares allowed roots, a required base name, and forbidden
+   segments. The planner validates all of it before any work starts.
+3. **Trash, not delete.** Targets move to `~/.Trash/StoraClaim/<session>/` with a manifest.
+   `storaclaim restore --session latest` puts everything back.
+4. **Protected devices.** The simulator/AVD/Genymotion device you actually use is resolved
+   from four signals (running now, pinned, most recently used, referenced by a project) and
+   never reclaimed. Booted-now is absolute.
+5. **Delegated data is untouchable.** OpenCode paths are rejected by the guard; the only
+   action is a hand-off to `ocsa`.
+6. **No sudo, no telemetry, no network.**
+
+## Install
+
+```sh
+brew install fakihariefnoto/tap/storaclaim
+```
+
+or
+
+```sh
+go install github.com/fakihariefnoto/storaclaim@latest
+```
+
+## Use
+
+```sh
+storaclaim                     # interactive TUI
+storaclaim scan                # report only
+storaclaim scan --json         # machine-readable, schema v1
+storaclaim clean               # dry run of the selection
+storaclaim clean --safe-only --apply
+storaclaim restore --session latest
+storaclaim doctor              # toolchains, agents, protected devices
+```
+
+Useful flags: `--root`, `--category`, `--platform ios|android`, `--min-size 500MB`,
+`--older-than 30d`, `--all`.
+
+### TUI keys
+
+| Key | Action |
+|---|---|
+| `↑ ↓ j k` | move |
+| `tab` | switch pane |
+| `space` | select / unselect |
+| `s` / `a` | select safe in category / everywhere |
+| `c` | reclaim selected (type `RECLAIM`) |
+| `o` | open the owning tool (`ocsa`) |
+| `r` | rescan |
+| `?` | help |
+| `q` | quit |
+
+## Configuration
+
+`~/.config/storaclaim/config.yaml`:
+
+```yaml
+roots: [~/Projects, ~/Documents, ~/go]
+depth: 6
+min_size: 500MB
+device_keep:
+  ios_udids: []
+  avds: []
+  genymotion: []
+  recent_days: 30
+platforms:
+  keep_ndk: 1
+  keep_platforms: 2
+integrations:
+  ocsa: auto
+trash:
+  dir: ~/.Trash/StoraClaim
+  retention_days: 14
+```
+
+## Development
+
+```sh
+make build      # ./storaclaim
+make test       # go test -race ./...
+make check      # fmt, vet, lint, test
+make snapshot   # goreleaser dry run into dist/
+```
+
+Requires Go 1.26 (the Charm v2 stack). See [PLAN.md](PLAN.md) for the design and
+[RELEASING.md](RELEASING.md) for the release process.
+
+## Licence
+
+MIT

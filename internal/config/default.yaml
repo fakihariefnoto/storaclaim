@@ -1,0 +1,48 @@
+roots:
+  - ~/Projects
+  - ~/Documents
+  - ~/go
+depth: 6
+min_size: 500MB
+ignore:
+  - ~/Library/CloudStorage/**
+  - ~/Documents/archive/**
+
+rules:
+  apple.xcode.deviceSupport:
+    keep_versions: 1
+  apple.xcode.archives:
+    enabled: true
+    max_age: 90d
+  ai.claude.projects:
+    max_age: 30d
+  ai.codex.sessions:
+    max_age: 30d
+  ai.pi.sessions:
+    max_age: 30d
+
+platforms:
+  android_sdk: auto
+  xcode_path: auto
+  keep_ndk: 1
+  keep_platforms: 2
+  keep_build_tools: 2
+  keep_sim_udid: auto
+
+device_keep:
+  ios_udids: []
+  avds: []
+  genymotion: []
+  recent_days: 30
+
+integrations:
+  ocsa: auto
+  ocsa_binary: ocsa
+
+trash:
+  dir: ~/.Trash/StoraClaim
+  retention_days: 14
+
+ui:
+  theme: charcoal
+  glyphs: unicode
