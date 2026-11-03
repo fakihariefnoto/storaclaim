@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -589,27 +590,92 @@ func (m *Model) handoff() tea.Cmd {
 func (m *Model) View() tea.View {
 	switch m.state {
 	case stateScanning:
-		return tea.NewView(m.scanView())
+		return tea.NewView(m.fitScreen(m.centered(m.scanBox())))
 	case stateCleaning:
-		return tea.NewView(m.cleaningView())
+		return tea.NewView(m.fitScreen(m.centered(m.cleaningBox())))
 	case stateHelp:
-		return tea.NewView(m.overlay(m.helpView()))
+		return tea.NewView(m.fitScreen(m.centered(m.helpView())))
 	case stateConfirm:
-		return tea.NewView(m.overlay(m.confirmView()))
+		return tea.NewView(m.fitScreen(m.centered(m.confirmView())))
 	case stateResult:
-		return tea.NewView(m.resultView())
+		return tea.NewView(m.fitScreen(m.centered(m.resultView())))
 	case stateDetail:
-		return tea.NewView(m.detailView())
+		return tea.NewView(m.fitScreen(m.detailView()))
 	default:
-		return tea.NewView(m.browseView())
+		return tea.NewView(m.fitScreen(m.browseView()))
 	}
 }
 
-func (m *Model) header() string {
-	inner := m.width - 4
-	if inner < 40 {
-		inner = 40
+// ---- exact sizing -------------------------------------------------------
+
+// fitScreen makes a rendered frame exactly the terminal size: every line is
+// truncated to the width and the frame is padded or clipped to the height.
+// Without this a long list scrolls the terminal and the header disappears.
+func (m *Model) fitScreen(s string) string {
+	w, h := m.width, m.height
+	if w <= 0 {
+		w = 100
 	}
+	if h <= 0 {
+		h = 30
+	}
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	if len(lines) > h {
+		lines = lines[:h]
+	}
+	for len(lines) < h {
+		lines = append(lines, "")
+	}
+	for i, line := range lines {
+		lines[i] = truncate(line, w)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// centered places a block in the middle of the screen.
+func (m *Model) centered(s string) string {
+	w, h := m.width, m.height
+	if w <= 0 {
+		w = 100
+	}
+	if h <= 0 {
+		h = 30
+	}
+	return lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, strings.TrimRight(s, "\n"))
+}
+
+// pane renders a bordered panel with an exact OUTER width and height, clipping
+// content so borders never break.
+func pane(content string, w, h int, focused bool) string {
+	if w < 4 {
+		w = 4
+	}
+	if h < 3 {
+		h = 3
+	}
+	innerW, innerH := w-2, h-2
+	lines := strings.Split(content, "\n")
+	if len(lines) > innerH {
+		lines = lines[:innerH]
+	}
+	for len(lines) < innerH {
+		lines = append(lines, "")
+	}
+	for i, line := range lines {
+		lines[i] = pad(truncate(line, innerW), innerW)
+	}
+	style := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(colBorder)
+	if focused {
+		style = style.BorderForeground(colAccent)
+	}
+	return style.Width(innerW).Height(innerH).Render(strings.Join(lines, "\n"))
+}
+
+// ---- dashboard ----------------------------------------------------------
+
+func (m *Model) header(w int) string {
 	used, total := int64(0), int64(0)
 	if m.report != nil {
 		used, total = m.report.Disk.Used, m.report.Disk.Total
@@ -620,10 +686,7 @@ func (m *Model) header() string {
 	} else {
 		brand = logo(version.Version)
 	}
-	gaugeWidth := 30
-	if inner > 110 {
-		gaugeWidth = 44
-	}
+	gaugeWidth := clamp(w-34, 16, 44)
 	line := fmt.Sprintf("%s %s / %s  %d%%", render.Gauge(used, total, gaugeWidth),
 		render.Bytes(used), render.Bytes(total), render.Percent(used, total))
 	reclaim := ""
@@ -635,10 +698,19 @@ func (m *Model) header() string {
 			reclaim += " · " + render.Bytes(m.report.Totals.Delegated) + " via ocsa"
 		}
 	}
-	return headerStyle.Width(inner).Render(brand + "\n" + textStyle.Render(line) + "\n" + subStyle.Render(reclaim))
+	body := brand + "\n" + textStyle.Render(line)
+	if reclaim != "" {
+		body += "\n" + subStyle.Render(truncate(reclaim, w-4))
+	}
+	style := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(colBorder).
+		Padding(0, 1).
+		Width(maxInt(w-4, 20))
+	return style.Render(body)
 }
 
-func (m *Model) footer() string {
+func (m *Model) footer(w int) string {
 	keys := [][2]string{
 		{"↑↓", "move"}, {"tab", "pane"}, {"space", "select"}, {"s", "safe"}, {"c", "clean"},
 		{"?", "help"}, {"q", "quit"},
@@ -647,52 +719,65 @@ func (m *Model) footer() string {
 	for _, k := range keys {
 		parts = append(parts, keyStyle.Render(k[0])+" "+keyDesc.Render(k[1]))
 	}
-	status := ""
+	status := faintStyle.Render(fmt.Sprintf("%d selected · %s", len(m.selected), render.Bytes(m.selectedBytes())))
 	if m.status != "" {
 		status = cyanStyle.Render(m.status)
-	} else {
-		status = faintStyle.Render(fmt.Sprintf("%d selected · %s", len(m.selected), render.Bytes(m.selectedBytes())))
 	}
-	return "\n " + strings.Join(parts, faintStyle.Render("  ·  ")) + "\n " + status
+	row := " " + strings.Join(parts, faintStyle.Render("  ·  "))
+	if lipgloss.Width(row) > w {
+		row = " " + strings.Join(parts[:4], faintStyle.Render(" · "))
+	}
+	return truncate(row, w) + "\n" + truncate(" "+status, w)
 }
 
 func (m *Model) browseView() string {
 	if m.report == nil {
-		return m.scanView()
+		return m.scanBox()
 	}
-	bodyH := m.height - 9
-	if bodyH < 6 {
-		bodyH = 6
+	w := m.width
+	header := m.header(w)
+	footer := m.footer(w)
+	body := m.height - lipgloss.Height(header) - lipgloss.Height(footer)
+	if body < 7 {
+		body = 7
 	}
-	leftW := 30
-	if m.width < 96 {
-		leftW = 24
+
+	leftW := clamp(w/3, 24, 34)
+	if w < 96 {
+		leftW = 22
 	}
-	rightW := m.width - leftW - 6
+	rightW := w - leftW
 	if rightW < 30 {
-		rightW = 30
+		rightW, leftW = 30, w-30
 	}
 
-	left := m.categoriesPane(leftW, bodyH)
-	right := m.targetsPane(rightW, bodyH-6)
-	inspect := m.inspector(rightW)
-	rightCol := lipgloss.JoinVertical(lipgloss.Left, right, inspect)
-
-	panes := lipgloss.JoinHorizontal(lipgloss.Top, left, rightCol)
-	return m.header() + "\n" + panes + m.footer()
+	inspectorH := 0
+	switch {
+	case body >= 20:
+		inspectorH = 9
+	case body >= 15:
+		inspectorH = 7
+	}
+	left := pane(m.categoriesContent(leftW-2, body-2), leftW, body, m.focus == focusCats)
+	rightTopH := body - inspectorH
+	right := pane(m.targetsContent(rightW-2, rightTopH-2), rightW, rightTopH, m.focus == focusTargets)
+	rightCol := right
+	if inspectorH > 0 {
+		rightCol = lipgloss.JoinVertical(lipgloss.Left, right, pane(m.inspectorContent(rightW-2), rightW, inspectorH, false))
+	}
+	return header + "\n" + lipgloss.JoinHorizontal(lipgloss.Top, left, rightCol) + "\n" + footer
 }
 
-func (m *Model) categoriesPane(width, height int) string {
-	var rows []string
-	rows = append(rows, boldStyle.Render("CATEGORIES"))
+func (m *Model) categoriesContent(width, height int) string {
+	rows := []string{boldStyle.Render("CATEGORIES")}
 	for i, c := range m.report.Categories {
 		reclaim := c.Safe + c.Review
 		line := fmt.Sprintf("%s %-12s %8s", glyphFor(string(c.Category)), c.Category, render.Bytes(c.Size))
 		switch {
 		case i == m.catIdx && m.focus == focusCats:
-			line = cursorStyle.Bold(true).Render("▸ " + pad(cursorStyle.Render(pad(line, width-2)), width-4))
+			line = cursorStyle.Bold(true).Render(pad("▸ "+line, width))
 		case i == m.catIdx:
-			line = cursorStyle.Render(pad(line, width-2))
+			line = cursorStyle.Render(pad(line, width))
 		case reclaim > 0:
 			line = textStyle.Render(line)
 		default:
@@ -700,23 +785,19 @@ func (m *Model) categoriesPane(width, height int) string {
 		}
 		rows = append(rows, line)
 	}
-	content := strings.Join(rows, "\n")
-	style := panelStyle.Width(width - 2).Height(height)
-	if m.focus == focusCats {
-		style = style.BorderForeground(colAccent)
+	if len(rows) > height {
+		rows = rows[:height]
 	}
-	return style.Render(content)
+	return strings.Join(rows, "\n")
 }
 
-func (m *Model) targetsPane(width, height int) string {
+func (m *Model) targetsContent(width, height int) string {
 	cat, ok := m.currentCategory()
 	if !ok {
-		return panelStyle.Width(width - 2).Height(height).Render("no targets")
+		return "no targets"
 	}
 	list := m.visibleTargets()
 	rows := []string{boldStyle.Render(strings.ToUpper(string(cat.Category)) + "  ·  OPEN TO RECLAIM")}
-
-	// window
 	visible := height - 1
 	if visible < 3 {
 		visible = 3
@@ -731,132 +812,193 @@ func (m *Model) targetsPane(width, height int) string {
 	}
 	for i := start; i < end; i++ {
 		t := list[i]
-		mark := "  "
+		selGlyph := "  "
 		if m.selected[t.ID] {
-			mark = safeStyle.Render("▣ ")
+			selGlyph = "▣ "
 		}
-		lock := " "
-		switch {
-		case t.Protected:
-			lock = lockStyle.Render("⚿")
-		case t.Action == model.ActionDelegate:
-			lock = cyanStyle.Render("→")
-		case t.ReportOnly:
-			lock = faintStyle.Render("·")
+		lockGlyph, lockStyled := lockMark(t)
+		riskGlyph := map[string]string{"safe": "●", "review": "◐"}[t.Risk.String()]
+		if riskGlyph == "" {
+			riskGlyph = "○"
 		}
-		plat := ""
+		tail := ""
 		if b := t.Platform.Badge(); b != "" {
-			plat = faintStyle.Render(" " + b)
+			tail = " " + b
 		}
-		line := fmt.Sprintf("%s%s %8s %s %s%s", mark, lock, render.Bytes(t.Size), riskDot(t.Risk.String()), short(t.Title, width-32), plat)
+		headPlain := selGlyph + lockGlyph + fmt.Sprintf("%8s ", render.Bytes(t.Size)) + riskGlyph + " "
+		titleW := width - len(headPlain) - len(tail) - 1
+		if titleW < 8 {
+			titleW = 8
+			tail = ""
+		}
+		title := pad(truncate(t.Title, titleW), titleW)
+		plain := headPlain + title + tail
+		var line string
 		switch {
 		case i == m.tgtIdx && m.focus == focusTargets:
-			line = cursorStyle.Render(pad(line, width-4))
+			line = cursorStyle.Render(pad(plain, width))
 		case i == m.tgtIdx:
-			line = textStyle.Underline(true).Render(line)
+			line = textStyle.Underline(true).Render(pad(plain, width))
 		case t.Protected:
-			line = faintStyle.Render(line)
+			line = faintStyle.Render(pad(plain, width))
 		default:
-			line = textStyle.Render(line)
+			prefix := selGlyph + lockGlyph + fmt.Sprintf("%8s ", render.Bytes(t.Size))
+			styled := textStyle.Render(prefix)
+			if selGlyph == "▣ " {
+				styled = safeStyle.Render("▣ ") + textStyle.Render(lockStyled+fmt.Sprintf("%8s ", render.Bytes(t.Size)))
+			} else if lockStyled != lockGlyph {
+				styled = textStyle.Render(selGlyph) + lockStyled + textStyle.Render(fmt.Sprintf("%8s ", render.Bytes(t.Size)))
+			}
+			styled += riskStyle(t.Risk.String()).Render(riskGlyph) + textStyle.Render(" "+title+tail)
+			line = styled
 		}
 		rows = append(rows, line)
 	}
 	if len(list) == 0 {
 		rows = append(rows, faintStyle.Render("  nothing here"))
 	}
-	style := panelStyle.Width(width - 2).Height(height)
-	if m.focus == focusTargets {
-		style = style.BorderForeground(colAccent)
-	}
-	return style.Render(strings.Join(rows, "\n"))
+	return strings.Join(rows, "\n")
 }
 
-func (m *Model) inspector(width int) string {
+// lockMark returns the plain and styled lock markers for a row, plus the
+// reason the row is locked.
+func lockMark(t *model.Target) (plain, styled string) {
+	switch {
+	case t.Protected:
+		return "⚿", lockStyle.Render("⚿")
+	case t.Action == model.ActionDelegate:
+		return "→", cyanStyle.Render("→")
+	case t.ReportOnly:
+		return "·", faintStyle.Render("·")
+	default:
+		return " ", " "
+	}
+}
+
+func (m *Model) inspectorContent(width int) string {
 	t := m.currentTarget()
 	if t == nil {
-		return panelStyle.Width(width - 2).Height(5).Render(faintStyle.Render("no target"))
+		return faintStyle.Render("no target — tab to the category pane")
 	}
-	var b strings.Builder
-	b.WriteString(boldStyle.Render(short(t.Title, width-6)) + "\n")
-	b.WriteString(faintStyle.Render(render.Path(t.Path, home())) + "\n")
-	meta := fmt.Sprintf("%s · %d files · %s · %s", riskStyle(t.Risk.String()).Render(t.Risk.String()), t.Files, t.Action, render.Age(t.Modified))
-	b.WriteString(meta + "\n")
-	if t.Protected {
-		b.WriteString(lockStyle.Render("⚿ protected: "+t.ProtectReason) + "\n")
-	}
-	if t.DelegatedTo != "" {
-		b.WriteString(cyanStyle.Render("→ managed by "+t.DelegatedTo+" (press o)") + "\n")
-	}
-	b.WriteString(subStyle.Render(short(t.Hint, width-6)))
-	return panelStyle.Width(width - 2).Height(6).Render(b.String())
+	return m.facts(t, width)
 }
 
-func (m *Model) scanView() string {
+func (m *Model) scanBox() string {
 	phase, done, total, label, _, err, _ := m.scan.snapshot()
 	spin := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}[m.spinner%10]
 	stage := "discovering rules"
 	if phase == scan.PhaseSize {
 		stage = "measuring targets"
 	}
-	line := fmt.Sprintf("%s  %s  %d/%d", cyanStyle.Render(spin), stage, done, total)
+	boxW := clamp(m.width-8, 40, 76)
+	center := lipgloss.NewStyle().Align(lipgloss.Center).Width(boxW - 4)
+	brand := compactLogo(version.Version)
+	if m.height >= 20 {
+		brand = logo(version.Version)
+	}
+	var b strings.Builder
+	b.WriteString(center.Render(brand) + "\n\n")
+	b.WriteString(center.Render(fmt.Sprintf("%s  %s  %d/%d", cyanStyle.Render(spin), stage, done, total)) + "\n")
 	if label != "" {
-		line += faintStyle.Render("  " + short(label, 60))
+		b.WriteString(center.Render(faintStyle.Render(truncate(label, boxW-8))) + "\n")
 	}
 	if err != nil {
-		line += "\n" + dangerStyle.Render(err.Error())
+		b.WriteString(center.Render(dangerStyle.Render(err.Error())) + "\n")
 	}
-	body := logo(version.Version) + "\n\n" + line + "\n\n" + faintStyle.Render("first scan takes a few seconds · q quits")
-	box := panelStyle.Width(minInt(m.width-8, 84)).Render(body)
-	return lipgloss.Place(maxInt(m.width, 40), maxInt(m.height, 16), lipgloss.Center, lipgloss.Center, box)
+	b.WriteString("\n" + center.Render(faintStyle.Render("first scan takes a few seconds · q quits")))
+	return lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(colAccent).
+		Padding(1, 2).
+		Width(boxW).
+		Render(b.String())
 }
 
-func (m *Model) cleaningView() string {
+func (m *Model) cleaningBox() string {
 	index, total, rows, _, err, _ := m.cleaning.snapshot()
 	spin := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}[m.spinner%10]
+	boxW := clamp(m.width-8, 46, 92)
 	var b strings.Builder
 	b.WriteString(titleStyle.Render(" RECLAIMING ") + fmt.Sprintf("  %d/%d\n\n", index, total))
 	start := 0
-	if len(rows) > 12 {
-		start = len(rows) - 12
+	limit := clamp(m.height-10, 4, 14)
+	if len(rows) > limit {
+		start = len(rows) - limit
 	}
 	for _, r := range rows[start:] {
 		mark := safeStyle.Render("✓")
-		if r.outcome == "failed" {
+		switch r.outcome {
+		case "failed":
 			mark = dangerStyle.Render("✗")
-		} else if r.outcome == "compacted" {
+		case "compacted":
 			mark = cyanStyle.Render("◈")
 		}
-		b.WriteString(fmt.Sprintf("%s %8s %s %s\n", mark, render.Bytes(r.size), short(r.path, 52), faintStyle.Render(r.err)))
+		b.WriteString(fmt.Sprintf("%s %8s %s %s\n", mark, render.Bytes(r.size), truncate(r.path, boxW-30), faintStyle.Render(r.err)))
 	}
 	b.WriteString("\n" + cyanStyle.Render(spin) + faintStyle.Render(" working…"))
 	if err != nil {
 		b.WriteString("\n" + dangerStyle.Render(err.Error()))
 	}
-	box := panelStyle.Width(minInt(m.width-8, 90)).Render(b.String())
-	return lipgloss.Place(maxInt(m.width, 40), maxInt(m.height, 16), lipgloss.Center, lipgloss.Center, box)
+	return lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(colBorder).
+		Padding(1, 2).
+		Width(boxW).
+		Render(b.String())
 }
 
 func (m *Model) confirmView() string {
+	boxW := clamp(m.width-10, 56, 86)
+	session := "…"
+	if m.plan != nil {
+		session = m.plan.Session
+	}
+	undo := "storaclaim restore --session " + session
+	dest := filepath.Join(m.cfg.Trash.Dir, session)
+	if m.cfg.Trash.Dir == "" {
+		dest = session
+	}
+	noun := "targets"
+	if len(m.plan.Targets) == 1 {
+		noun = "target"
+	}
 	var b strings.Builder
 	b.WriteString(titleStyle.Render(" CONFIRM RECLAIM ") + "\n\n")
-	b.WriteString(fmt.Sprintf(" %d targets · %s → %s\n", len(m.plan.Targets), render.Bytes(m.plan.Total), m.cfg.Trash.Dir))
-	b.WriteString(faintStyle.Render(" everything is moved to trash and can be restored\n\n"))
-	for i, t := range m.plan.Targets {
-		if i >= 8 {
-			b.WriteString(faintStyle.Render(fmt.Sprintf(" … %d more\n", len(m.plan.Targets)-i)))
+	b.WriteString(fmt.Sprintf(" %d %s · %s\n", len(m.plan.Targets), noun, render.Bytes(m.plan.Total)))
+	b.WriteString(" " + faintStyle.Render("move to  ") + truncate(render.Path(dest, home()), boxW-14) + "\n\n")
+
+	// Header row, aligned with the data rows below.
+	b.WriteString(" " + faintStyle.Render(pad("SIZE", 8)+" "+pad("RISK", 7)+" "+pad("ACTION", 8)+" WHAT") + "\n")
+	maxRows := clamp(m.height-16, 3, 9)
+	for i, tgt := range m.plan.Targets {
+		if i >= maxRows {
+			b.WriteString(faintStyle.Render(fmt.Sprintf(" … %d more targets\n", len(m.plan.Targets)-i)))
 			break
 		}
-		b.WriteString(fmt.Sprintf(" %s %8s %s\n", riskDot(t.Risk.String()), render.Bytes(t.Size), short(t.Path, 54)))
+		risk := riskStyle(tgt.Risk.String()).Render(pad(tgt.Risk.String(), 7))
+		row := fmt.Sprintf(" %s %s %s %s", pad(render.Bytes(tgt.Size), 8), risk, pad(tgt.Action.String(), 8), truncate(tgt.Title, boxW-28))
+		b.WriteString(row + "\n")
+		b.WriteString(" " + faintStyle.Render("  "+truncate(render.Path(tgt.Path, home()), boxW-4)) + "\n")
 	}
+
+	b.WriteString("\n " + safeStyle.Render("nothing is deleted") + faintStyle.Render(" — only moved to trash.") + "\n")
+	b.WriteString(" " + faintStyle.Render("undo with: ") + cyanStyle.Render(truncate(undo, boxW-14)) + "\n")
 	if len(m.plan.Skipped) > 0 {
-		b.WriteString(faintStyle.Render(fmt.Sprintf(" %d skipped (protected or owned elsewhere)\n", len(m.plan.Skipped))))
+		b.WriteString("\n " + faintStyle.Render(fmt.Sprintf("%d skipped:", len(m.plan.Skipped))) + "\n")
+		for i, s := range m.plan.Skipped {
+			if i >= 3 {
+				b.WriteString("   " + faintStyle.Render(fmt.Sprintf("… %d more", len(m.plan.Skipped)-i)) + "\n")
+				break
+			}
+			b.WriteString("   " + lockStyle.Render("⚿ ") + faintStyle.Render(truncate(s.Target.Title+" — "+s.Reason, boxW-8)) + "\n")
+		}
 	}
 	b.WriteString("\n " + faintStyle.Render("type ") + boldStyle.Render("RECLAIM") + faintStyle.Render(" to continue: ") + cyanStyle.Render(m.confirm) + "▌")
-	box := modalStyle.Width(minInt(m.width-10, 76)).Render(b.String())
-	return box
+	return modalStyle.Width(boxW).Render(b.String())
 }
 
 func (m *Model) resultView() string {
+	boxW := clamp(m.width-10, 46, 92)
 	var b strings.Builder
 	if m.manifest == nil {
 		b.WriteString(dangerStyle.Render("clean did not complete") + "\n")
@@ -864,22 +1006,31 @@ func (m *Model) resultView() string {
 			b.WriteString(m.err.Error() + "\n")
 		}
 	} else {
-		freed := m.manifest.Freed()
-		b.WriteString(safeStyle.Bold(true).Render(" RECLAIMED ") + " " + render.Bytes(freed) + "\n\n")
-		for _, e := range m.manifest.Entries {
+		b.WriteString(safeStyle.Bold(true).Render(" RECLAIMED ") + " " + render.Bytes(m.manifest.Freed()) + "\n\n")
+		limit := clamp(m.height-12, 3, 12)
+		for i, e := range m.manifest.Entries {
+			if i >= limit {
+				b.WriteString(faintStyle.Render(fmt.Sprintf(" … %d more\n", len(m.manifest.Entries)-i)))
+				break
+			}
 			mark := safeStyle.Render("✓")
-			if e.Outcome == "failed" {
+			switch e.Outcome {
+			case "failed":
 				mark = dangerStyle.Render("✗")
-			} else if e.Outcome == "compacted" {
+			case "compacted":
 				mark = cyanStyle.Render("◈")
 			}
-			b.WriteString(fmt.Sprintf(" %s %8s %s\n", mark, render.Bytes(e.Bytes), short(e.Path, 56)))
+			b.WriteString(fmt.Sprintf(" %s %8s %s\n", mark, render.Bytes(e.Bytes), truncate(e.Path, boxW-16)))
 		}
 		b.WriteString("\n" + faintStyle.Render("undo: ") + cyanStyle.Render("storaclaim restore --session "+m.manifest.Session) + "\n")
 	}
 	b.WriteString("\n" + faintStyle.Render("enter rescan · q quit"))
-	box := panelStyle.Width(minInt(m.width-10, 90)).Render(b.String())
-	return lipgloss.Place(maxInt(m.width, 40), maxInt(m.height, 16), lipgloss.Center, lipgloss.Center, box)
+	return lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(colBorder).
+		Padding(1, 2).
+		Width(boxW).
+		Render(b.String())
 }
 
 func (m *Model) detailView() string {
@@ -887,29 +1038,17 @@ func (m *Model) detailView() string {
 	if t == nil {
 		return m.browseView()
 	}
+	boxW := clamp(m.width-8, 52, 96)
 	var b strings.Builder
-	b.WriteString(titleStyle.Render(" "+string(t.Category)+" · "+t.Title) + "\n\n")
-	b.WriteString(" " + faintStyle.Render("path       ") + render.Path(t.Path, home()) + "\n")
-	b.WriteString(" " + faintStyle.Render("size       ") + render.Bytes(t.Size) + fmt.Sprintf("  (%d files)\n", t.Files))
-	b.WriteString(" " + faintStyle.Render("risk       ") + riskStyle(t.Risk.String()).Render(t.Risk.String()) + "\n")
-	b.WriteString(" " + faintStyle.Render("action     ") + t.Action.String() + "\n")
-	if t.Platform != model.PlatNone {
-		b.WriteString(" " + faintStyle.Render("platform   ") + string(t.Platform) + "\n")
-	}
-	b.WriteString(" " + faintStyle.Render("modified   ") + render.Age(t.Modified) + "\n")
-	if t.Protected {
-		b.WriteString(" " + lockStyle.Render("protected  ⚿ "+t.ProtectReason) + "\n")
-	}
-	if t.DelegatedTo != "" {
-		b.WriteString(" " + cyanStyle.Render("delegated  → "+t.DelegatedTo) + "\n")
-	}
-	b.WriteString("\n " + wrapText(t.Hint, minInt(m.width-8, 84)) + "\n")
-	if t.Restore != "" {
-		b.WriteString(" " + faintStyle.Render("restore: ") + t.Restore + "\n")
-	}
-	b.WriteString("\n " + faintStyle.Render("space select · o open owner · esc back · q quit"))
-	box := panelStyle.Width(minInt(m.width-8, 92)).Render(b.String())
-	return box
+	b.WriteString(titleStyle.Render(" "+string(t.Category)+" · "+truncate(t.Title, boxW-10)) + "\n\n")
+	b.WriteString(m.facts(t, boxW-2))
+	b.WriteString("\n\n " + faintStyle.Render("space select · o open owner · esc back · q quit"))
+	return lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(colAccent).
+		Padding(1, 2).
+		Width(boxW).
+		Render(b.String())
 }
 
 func (m *Model) helpView() string {
@@ -927,18 +1066,16 @@ func (m *Model) helpView() string {
 		{"?", "this help"},
 		{"q", "quit"},
 	}
+	boxW := clamp(m.width-10, 46, 68)
 	var b strings.Builder
 	b.WriteString(titleStyle.Render(" KEYS ") + "\n\n")
-	for _, r := range rows {
+	limit := clamp(m.height-8, 4, len(rows))
+	for _, r := range rows[:limit] {
 		b.WriteString(" " + keyStyle.Render(pad(r[0], 10)) + " " + textStyle.Render(r[1]) + "\n")
 	}
 	b.WriteString("\n " + faintStyle.Render("⚿ protected  → delegated  ◐ review  ○ danger"))
 	b.WriteString("\n " + faintStyle.Render("press any key to close"))
-	return modalStyle.Width(minInt(m.width-10, 66)).Render(b.String())
-}
-
-func (m *Model) overlay(content string) string {
-	return lipgloss.Place(maxInt(m.width, 40), maxInt(m.height, 16), lipgloss.Center, lipgloss.Center, content)
+	return modalStyle.Width(boxW).Render(b.String())
 }
 
 // ---- small helpers ------------------------------------------------------
@@ -968,31 +1105,6 @@ func truncate(s string, width int) string {
 	return string(runes) + "…"
 }
 
-func short(s string, width int) string {
-	if width < 8 {
-		width = 8
-	}
-	return truncate(s, width)
-}
-
-func wrapText(s string, width int) string {
-	words := strings.Fields(s)
-	var b strings.Builder
-	line := 0
-	for i, w := range words {
-		if line+len(w)+1 > width && line > 0 {
-			b.WriteString("\n ")
-			line = 0
-		} else if i > 0 {
-			b.WriteString(" ")
-			line++
-		}
-		b.WriteString(w)
-		line += len(w)
-	}
-	return b.String()
-}
-
 func home() string {
 	h, err := os.UserHomeDir()
 	if err != nil {
@@ -1009,13 +1121,6 @@ func clamp(v, lo, hi int) int {
 		return hi
 	}
 	return v
-}
-
-func minInt(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }
 
 func maxInt(a, b int) int {

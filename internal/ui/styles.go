@@ -26,16 +26,6 @@ var (
 	dangerStyle = lipgloss.NewStyle().Foreground(colRed)
 	lockStyle   = lipgloss.NewStyle().Foreground(colCyan)
 
-	panelStyle = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(colBorder).
-			Padding(0, 1)
-
-	headerStyle = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(colBorder).
-			Padding(0, 1)
-
 	cursorStyle = lipgloss.NewStyle().
 			Background(lipgloss.Color("#1F2937")).
 			Foreground(colAccent)
@@ -57,16 +47,5 @@ func riskStyle(r string) lipgloss.Style {
 		return reviewStyle
 	default:
 		return dangerStyle
-	}
-}
-
-func riskDot(r string) string {
-	switch r {
-	case "safe":
-		return safeStyle.Render("●")
-	case "review":
-		return reviewStyle.Render("◐")
-	default:
-		return dangerStyle.Render("○")
 	}
 }
