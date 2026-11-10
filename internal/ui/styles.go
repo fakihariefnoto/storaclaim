@@ -37,6 +37,16 @@ var (
 
 	keyStyle = lipgloss.NewStyle().Foreground(colCyan).Bold(true)
 	keyDesc  = lipgloss.NewStyle().Foreground(colFaint)
+
+	keyCapStyle = lipgloss.NewStyle().
+			Foreground(colAccent).
+			Background(lipgloss.Color("#1F2937")).
+			Padding(0, 1)
+
+	chipSafe   = lipgloss.NewStyle().Foreground(colAccent)
+	chipReview = lipgloss.NewStyle().Foreground(colAmber)
+	chipDanger = lipgloss.NewStyle().Foreground(colRed)
+	chipDim    = lipgloss.NewStyle().Foreground(colFaint)
 )
 
 func riskStyle(r string) lipgloss.Style {

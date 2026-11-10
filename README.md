@@ -9,9 +9,12 @@ stale, which editor extension versions were left behind by an update, and which
 simulator you are actually using — so it never takes that one away.
 
 ```
-░█▀▀░▀█▀░█▀█░█▀▄░█▀█░█▀▀░█░░░█▀█░▀█▀░█▄█
-░▀▀█░░█░░█░█░█▀▄░█▀█░█░░░█░░░█▀█░░█░░█░█
-░▀▀▀░░▀░░▀▀▀░▀░▀░▀░▀░▀▀▀░▀▀▀░▀░▀░▀▀▀░▀░▀
+███████╗████████╗ ██████╗ ██████╗  █████╗  ██████╗██╗      █████╗ ██╗███╗   ███╗
+██╔════╝╚══██╔══╝██╔═══██╗██╔══██╗██╔══██╗██╔════╝██║     ██╔══██╗██║████╗ ████║
+███████╗   ██║   ██║   ██║██████╔╝███████║██║     ██║     ███████║██║██╔████╔██║
+╚════██║   ██║   ██║   ██║██╔══██╗██╔══██║██║     ██║     ██╔══██║██║██║╚██╔╝██║
+███████║   ██║   ╚██████╔╝██║  ██║██║  ██║╚██████╗███████╗██║  ██║██║██║ ╚═╝ ██║
+╚══════╝   ╚═╝    ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝ ╚═════╝╚══════╝╚═╝  ╚═╝╚═╝╚═╝     ╚═╝
 ```
 
 ## What it covers
@@ -55,6 +58,36 @@ or
 ```sh
 go install github.com/fakihariefnoto/storaclaim@latest
 ```
+
+## The flow
+
+The TUI opens on the **decisions screen** the moment a scan finishes — no menu
+hunting:
+
+```
+  ███████╗████████╗ ██████╗ ██████╗  █████╗  ██████╗ ...
+  developer storage reclaimer · v0.1.0
+
+  ██████████████████████████████░░░░  430.0G / 460.0G · 93%
+  free 30.0G
+
+  28 targets can give back 40.6G
+
+    ● safe    17.9G   regenerable, nothing lost
+    ◐ review  22.7G   re-download or rebuild
+    ○ danger   1.2G   user data, never preselected
+
+  recommended: claim the 17.9G of safe items first.
+
+  c claim safe now    enter review targets    q quit
+```
+
+- **`c`** — claim only the safe bytes, immediately.
+- **`enter`** — browse every target with sizes, risk, action and a plain-language
+  explanation of what each claim does.
+- **`y` / `n`** in the confirmation dialog. A plan that touches danger-risk data
+  requires typing `RECLAIM` instead, so a stray keypress cannot delete your
+  transcripts.
 
 ## Use
 

@@ -98,21 +98,45 @@ func TestSelectAllSafeSkipsProtected(t *testing.T) {
 	}
 }
 
-func TestConfirmFlowRequiresWord(t *testing.T) {
+func TestConfirmYClaimsSafePlan(t *testing.T) {
 	m := browseModel()
+	m.cfg.Trash.Dir = t.TempDir()
 	m.selected["a"] = true
-	cmd := m.beginConfirm()
-	if cmd != nil {
-		t.Fatal("beginConfirm should not run a command")
-	}
+	m.beginConfirm()
 	if m.state != stateConfirm {
 		t.Fatalf("state = %v", m.state)
 	}
-	m.confirm = "nope"
-	m.confirmKey("enter")
-	m.confirm = ""
+	m.confirmKey("y")
+	if m.state != stateCleaning {
+		t.Fatalf("y did not start cleaning, state = %v", m.state)
+	}
+}
+
+func TestConfirmNCancels(t *testing.T) {
+	m := browseModel()
+	m.selected["a"] = true
+	m.beginConfirm()
+	m.confirmKey("n")
+	if m.state != stateBrowse {
+		t.Fatalf("n did not cancel, state = %v", m.state)
+	}
+	if len(m.selected) != 1 {
+		t.Fatal("cancel must keep the selection")
+	}
+}
+
+func TestDangerPlanRequiresWord(t *testing.T) {
+	m := browseModel()
+	m.cfg.Trash.Dir = t.TempDir()
+	m.report.Targets = append(m.report.Targets, model.Target{
+		ID: "d", RuleID: "ai.claude.projects", Category: model.CatAI, Risk: model.RiskDanger,
+		Action: model.ActionPrune, Path: "/tmp/transcripts", Size: 1 << 20, Title: "transcripts",
+	})
+	m.selected = map[string]bool{"d": true}
+	m.beginConfirm()
+	m.confirmKey("y")
 	if m.state == stateCleaning {
-		t.Fatal("wrong confirmation word accepted")
+		t.Fatal("danger plan accepted a single key")
 	}
 	for _, r := range "RECLAIM" {
 		m.confirmKey(string(r))
@@ -128,7 +152,7 @@ func TestScanViewRenders(t *testing.T) {
 	m.scan.total = 20
 	m.scan.done = 5
 	out := m.View().Content
-	if !strings.Contains(out, "developer storage reclaimer") {
+	if !strings.Contains(out, "STORACLAIM") {
 		t.Fatalf("logo missing:\n%s", out)
 	}
 }
@@ -150,4 +174,45 @@ func TestHelpOverlay(t *testing.T) {
 // keyMsg builds a printable key press for the tests.
 func keyMsg(s string) tea.KeyPressMsg {
 	return tea.KeyPressMsg(tea.Key{Code: []rune(s)[0], Text: s})
+}
+
+func TestReadyScreenOffersChoices(t *testing.T) {
+	m := browseModel()
+	m.state = stateReady
+	view := ansi.Strip(m.View().Content)
+	for _, want := range []string{"targets can give back", "recommended", "claim safe now", "review targets"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("ready screen missing %q:\n%s", want, view)
+		}
+	}
+}
+
+func TestReadyCClaimsSafeOnly(t *testing.T) {
+	m := browseModel()
+	m.state = stateReady
+	m.report.Targets = append(m.report.Targets, model.Target{
+		ID: "r", RuleID: "node.nodeModules", Category: model.CatNode, Risk: model.RiskReview,
+		Action: model.ActionDelete, Path: "/tmp/node_modules", Size: 1 << 20,
+	})
+	m.readyKey("c")
+	if m.state != stateConfirm {
+		t.Fatalf("c did not open the prompt, state = %v", m.state)
+	}
+	for _, tg := range m.plan.Targets {
+		if tg.Risk != model.RiskSafe {
+			t.Fatalf("non-safe target in the quick claim: %s", tg.RuleID)
+		}
+	}
+	if len(m.plan.Targets) == 0 {
+		t.Fatal("quick claim selected nothing")
+	}
+}
+
+func TestReadyEnterReviews(t *testing.T) {
+	m := browseModel()
+	m.state = stateReady
+	m.readyKey("enter")
+	if m.state != stateBrowse {
+		t.Fatalf("enter did not open the browser, state = %v", m.state)
+	}
 }

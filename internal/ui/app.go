@@ -19,13 +19,13 @@ import (
 	"github.com/fakihariefnoto/storaclaim/internal/model"
 	"github.com/fakihariefnoto/storaclaim/internal/render"
 	"github.com/fakihariefnoto/storaclaim/internal/scan"
-	"github.com/fakihariefnoto/storaclaim/internal/version"
 )
 
 type state int
 
 const (
 	stateScanning state = iota
+	stateReady
 	stateBrowse
 	stateDetail
 	stateConfirm
@@ -239,7 +239,7 @@ func (m *Model) onTick() tea.Cmd {
 				return nil
 			}
 			m.report = rep
-			m.state = stateBrowse
+			m.state = stateReady
 			m.catIdx, m.tgtIdx, m.focus = 0, 0, focusTargets
 			m.selectDefaultCategory()
 			return nil
@@ -387,6 +387,8 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 			return m.startScan()
 		}
 		return nil
+	case stateReady:
+		return m.readyKey(key)
 	case stateDetail:
 		switch key {
 		case "esc", "enter", "backspace":
@@ -555,20 +557,17 @@ func (m *Model) confirmKey(key string) tea.Cmd {
 		m.state = stateBrowse
 		m.confirm = ""
 		m.status = "cancelled"
-	case "enter":
-		if !strings.EqualFold(m.confirm, "RECLAIM") {
-			m.status = "type RECLAIM to confirm"
+	case "enter", "y":
+		if m.planNeedsTyping() && !strings.EqualFold(m.confirm, "RECLAIM") {
+			m.status = "this plan includes danger items — type RECLAIM"
 			return nil
 		}
-		m.state = stateCleaning
-		m.cleaning = &cleanRun{}
-		plan := m.plan
-		runner := m.cleaning
-		go func() {
-			man, err := plan.Apply(context.Background(), m.cfg, runner.add)
-			runner.finish(man, err)
-		}()
-		return tea.Tick(80*time.Millisecond, func(t time.Time) tea.Msg { return tickMsg(t) })
+		return m.startCleaning()
+	case "n":
+		m.state = stateBrowse
+		m.confirm = ""
+		m.status = "cancelled — nothing was moved"
+		return nil
 	case "backspace":
 		if len(m.confirm) > 0 {
 			m.confirm = m.confirm[:len(m.confirm)-1]
@@ -579,6 +578,33 @@ func (m *Model) confirmKey(key string) tea.Cmd {
 		}
 	}
 	return nil
+}
+
+// planNeedsTyping reports whether the plan touches user data, in which case a
+// single key is not enough: the user must spell RECLAIM.
+func (m *Model) planNeedsTyping() bool {
+	if m.plan == nil {
+		return false
+	}
+	for _, t := range m.plan.Targets {
+		if t.Risk == model.RiskDanger {
+			return true
+		}
+	}
+	return false
+}
+
+// startCleaning launches the plan in the background.
+func (m *Model) startCleaning() tea.Cmd {
+	m.state = stateCleaning
+	m.cleaning = &cleanRun{}
+	plan := m.plan
+	runner := m.cleaning
+	go func() {
+		man, err := plan.Apply(context.Background(), m.cfg, runner.add)
+		runner.finish(man, err)
+	}()
+	return tea.Tick(80*time.Millisecond, func(t time.Time) tea.Msg { return tickMsg(t) })
 }
 
 func (m *Model) handoff() tea.Cmd {
@@ -613,6 +639,8 @@ func (m *Model) View() tea.View {
 		return m.frame(m.centered(m.confirmView()))
 	case stateResult:
 		return m.frame(m.centered(m.resultView()))
+	case stateReady:
+		return m.frame(m.centered(m.readyView()))
 	case stateDetail:
 		return m.frame(m.detailView())
 	default:
@@ -699,27 +727,82 @@ func pane(content string, w, h int, focused bool) string {
 
 // ---- dashboard ----------------------------------------------------------
 
+// readyKey handles the post-scan decision screen.
+func (m *Model) readyKey(key string) tea.Cmd {
+	switch key {
+	case "q":
+		return tea.Quit
+	case "enter", "l":
+		m.state = stateBrowse
+		m.status = "reviewing — space selects, c claims"
+	case "c":
+		m.selectAllSafe()
+		return m.beginConfirm()
+	case "a":
+		m.selectAllSafe()
+		m.state = stateBrowse
+	case "r":
+		m.state = stateScanning
+		m.status = "rescanning…"
+		return m.startScan()
+	case "?":
+		m.helpFrom = stateReady
+		m.state = stateHelp
+	}
+	return nil
+}
+
+// readyView is the first thing a user sees after a scan: what was found, what
+// it costs to lose, and the two ways forward.
+func (m *Model) readyView() string {
+	boxW := clamp(m.width-8, 52, 96)
+	inner := boxW - 6
+	var b strings.Builder
+	b.WriteString(lipgloss.NewStyle().Align(lipgloss.Center).Width(inner).Render(logo(inner, m.height)) + "\n\n")
+
+	used, total := m.report.Disk.Used, m.report.Disk.Total
+	gaugeW := clamp(inner-26, 8, 44)
+	stats := fmt.Sprintf("%s / %s · %d%%", render.Bytes(used), render.Bytes(total), render.Percent(used, total))
+	b.WriteString(" " + textStyle.Render(render.Gauge(used, total, gaugeW)) + " " + textStyle.Render(stats) + "\n")
+	b.WriteString(" " + faintStyle.Render("free "+render.Bytes(m.report.Disk.Free)) + "\n\n")
+
+	tot := m.report.Totals
+	b.WriteString(" " + boldStyle.Render(fmt.Sprintf("%d targets can give back %s", len(m.report.Targets), render.Bytes(tot.Reclaimable))) + "\n\n")
+	b.WriteString("   " + chipSafe.Render("● safe    ") + pad(render.Bytes(tot.Safe), 8) + faintStyle.Render("regenerable, nothing lost") + "\n")
+	b.WriteString("   " + chipReview.Render("◐ review  ") + pad(render.Bytes(tot.Review), 8) + faintStyle.Render("re-download or rebuild") + "\n")
+	if tot.Danger > 0 {
+		b.WriteString("   " + chipDanger.Render("○ danger  ") + pad(render.Bytes(tot.Danger), 8) + faintStyle.Render("user data, never preselected") + "\n")
+	}
+	if tot.Delegated > 0 {
+		b.WriteString("   " + chipDim.Render("→ ocsa    ") + pad(render.Bytes(tot.Delegated), 8) + faintStyle.Render("handled by ocsa") + "\n")
+	}
+
+	b.WriteString("\n " + chipSafe.Render("recommended: ") + fmt.Sprintf("claim the %s of safe items first.", render.Bytes(tot.Safe)) + "\n\n")
+	b.WriteString(" " + keyCapStyle.Render("c") + faintStyle.Render(" claim safe now   ") +
+		keyCapStyle.Render("enter") + faintStyle.Render(" review targets   ") +
+		keyCapStyle.Render("q") + faintStyle.Render(" quit"))
+	return modalStyle.Width(boxW).Render(b.String())
+}
+
 func (m *Model) header(w int) string {
 	used, total := int64(0), int64(0)
 	if m.report != nil {
 		used, total = m.report.Disk.Used, m.report.Disk.Total
 	}
-	var brand string
-	if m.height < 26 {
-		brand = compactLogo(version.Version)
-	} else {
-		brand = logo(version.Version)
-	}
+	brand := logo(m.width-4, m.height)
 	gaugeWidth := clamp(w-34, 16, 44)
 	line := fmt.Sprintf("%s %s / %s  %d%%", render.Gauge(used, total, gaugeWidth),
 		render.Bytes(used), render.Bytes(total), render.Percent(used, total))
 	reclaim := ""
 	if m.report != nil {
-		reclaim = fmt.Sprintf("free %s · reclaimable %s (safe %s · review %s)",
-			render.Bytes(m.report.Disk.Free), render.Bytes(m.report.Totals.Reclaimable),
-			render.Bytes(m.report.Totals.Safe), render.Bytes(m.report.Totals.Review))
-		if m.report.Totals.Delegated > 0 {
-			reclaim += " · " + render.Bytes(m.report.Totals.Delegated) + " via ocsa"
+		tot := m.report.Totals
+		reclaim = fmt.Sprintf("free %s  ·  reclaimable %s  ·  %s %s  ·  %s %s  ·  %s %s",
+			render.Bytes(m.report.Disk.Free), render.Bytes(tot.Reclaimable),
+			chipSafe.Render("●"), render.Bytes(tot.Safe),
+			chipReview.Render("◐"), render.Bytes(tot.Review),
+			chipDanger.Render("○"), render.Bytes(tot.Danger))
+		if tot.Delegated > 0 {
+			reclaim += "  ·  → " + render.Bytes(tot.Delegated)
 		}
 	}
 	body := brand + "\n" + textStyle.Render(line)
@@ -737,21 +820,37 @@ func (m *Model) header(w int) string {
 func (m *Model) footer(w int) string {
 	keys := [][2]string{
 		{"space", "select"}, {"c", "claim"}, {"enter", "details"},
-		{"s", "safe"}, {"tab", "pane"}, {"?", "help"}, {"q", "quit"},
+		{"s", "safe"}, {"?", "help"}, {"q", "quit"},
 	}
 	var parts []string
 	for _, k := range keys {
-		parts = append(parts, keyStyle.Render(k[0])+" "+keyDesc.Render(k[1]))
+		parts = append(parts, keyCapStyle.Render(k[0])+keyDesc.Render(k[1]))
 	}
-	status := faintStyle.Render(fmt.Sprintf("%d selected · %s", len(m.selected), render.Bytes(m.selectedBytes())))
+	row := " " + strings.Join(parts, keyDesc.Render("  "))
+	for len(parts) > 3 && lipgloss.Width(row) > w {
+		parts = parts[:len(parts)-1]
+		row = " " + strings.Join(parts, keyDesc.Render("  "))
+	}
+
+	legend := " " + chipSafe.Render("● safe") + faintStyle.Render("  ") +
+		chipReview.Render("◐ review") + faintStyle.Render("  ") +
+		chipDanger.Render("○ danger") + faintStyle.Render("  ") +
+		lockStyle.Render("⚿ protected") + faintStyle.Render("  ") +
+		cyanStyle.Render("→ delegate")
+	right := faintStyle.Render(fmt.Sprintf("%d selected · %s", len(m.selected), render.Bytes(m.selectedBytes())))
 	if m.status != "" {
-		status = cyanStyle.Render(m.status)
+		right = cyanStyle.Render(m.status)
 	}
-	row := " " + strings.Join(parts, faintStyle.Render("  ·  "))
-	if lipgloss.Width(row) > w {
-		row = " " + strings.Join(parts[:4], faintStyle.Render(" · "))
+	gap := w - lipgloss.Width(legend) - lipgloss.Width(right)
+	if gap < 2 {
+		legend = ""
+		gap = w - lipgloss.Width(right)
 	}
-	return truncate(row, w) + "\n" + truncate(" "+status, w)
+	if gap < 1 {
+		gap = 1
+	}
+	line2 := legend + strings.Repeat(" ", gap) + right
+	return truncate(row, w) + "\n" + truncate(line2, w)
 }
 
 func (m *Model) browseView() string {
@@ -918,9 +1017,9 @@ func (m *Model) inspectorContent(width int) string {
 		return faintStyle.Render("no target — tab to the category pane")
 	}
 	body := m.facts(t, width)
-	hint := "space select · c claim · enter details"
+	hint := " space select · c claim · enter details"
 	if t.DelegatedTo != "" {
-		hint = "o open " + t.DelegatedTo + " · enter details"
+		hint = " o open " + t.DelegatedTo + " · enter details"
 	}
 	return body + "\n" + faintStyle.Render(truncate(hint, width))
 }
@@ -934,10 +1033,7 @@ func (m *Model) scanBox() string {
 	}
 	boxW := clamp(m.width-8, 40, 76)
 	center := lipgloss.NewStyle().Align(lipgloss.Center).Width(boxW - 4)
-	brand := compactLogo(version.Version)
-	if m.height >= 20 {
-		brand = logo(version.Version)
-	}
+	brand := logo(m.width-4, m.height)
 	var b strings.Builder
 	b.WriteString(center.Render(brand) + "\n\n")
 	b.WriteString(center.Render(fmt.Sprintf("%s  %s  %d/%d", cyanStyle.Render(spin), stage, done, total)) + "\n")
@@ -961,7 +1057,12 @@ func (m *Model) cleaningBox() string {
 	spin := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}[m.spinner%10]
 	boxW := clamp(m.width-8, 46, 92)
 	var b strings.Builder
-	b.WriteString(titleStyle.Render(" RECLAIMING ") + fmt.Sprintf("  %d/%d\n\n", index, total))
+	pct := 0
+	if total > 0 {
+		pct = index * 100 / total
+	}
+	b.WriteString(titleStyle.Render(" RECLAIMING ") + fmt.Sprintf("  %d/%d  %d%%\n", index, total, pct))
+	b.WriteString(" " + safeStyle.Render(render.Gauge(int64(index), int64(maxIntInt(total, 1)), clamp(boxW-6, 10, 60))) + "\n\n")
 	start := 0
 	limit := clamp(m.height-10, 4, 14)
 	if len(rows) > limit {
@@ -1035,7 +1136,14 @@ func (m *Model) confirmView() string {
 			b.WriteString("   " + lockStyle.Render("⚿ ") + faintStyle.Render(truncate(s.Target.Title+" — "+s.Reason, boxW-8)) + "\n")
 		}
 	}
-	b.WriteString("\n " + faintStyle.Render("type ") + boldStyle.Render("RECLAIM") + faintStyle.Render(" to continue: ") + cyanStyle.Render(m.confirm) + "▌")
+	if m.planNeedsTyping() {
+		b.WriteString("\n " + chipDanger.Render("this plan includes danger items") + faintStyle.Render(" — type ") + boldStyle.Render("RECLAIM") + "\n")
+		b.WriteString(" " + cyanStyle.Render(m.confirm) + "▌")
+	} else {
+		b.WriteString("\n " + keyCapStyle.Render("y") + faintStyle.Render(" claim now    ") +
+			keyCapStyle.Render("n") + faintStyle.Render(" cancel    ") +
+			keyCapStyle.Render("esc") + faintStyle.Render(" back"))
+	}
 	return modalStyle.Width(boxW).Render(b.String())
 }
 
@@ -1106,6 +1214,7 @@ func (m *Model) helpView() string {
 		{"a", "select all safe everywhere"},
 		{"u", "clear selection"},
 		{"c", "claim selected, or the focused target"},
+		{"y / n", "confirm or cancel the claim prompt"},
 		{"o", "hand off to the owning tool (ocsa)"},
 		{"r", "rescan"},
 		{"?", "this help"},
@@ -1156,6 +1265,13 @@ func home() string {
 		return ""
 	}
 	return h
+}
+
+func maxIntInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 func clamp(v, lo, hi int) int {

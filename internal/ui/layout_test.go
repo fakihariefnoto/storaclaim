@@ -124,7 +124,7 @@ func TestScanBoxCentered(t *testing.T) {
 func TestAllViewsUseAltScreen(t *testing.T) {
 	m := browseModel()
 	m.width, m.height = 100, 30
-	states := []state{stateBrowse, stateScanning, stateDetail, stateHelp, stateResult, stateCleaning}
+	states := []state{stateBrowse, stateReady, stateScanning, stateDetail, stateHelp, stateResult, stateCleaning}
 	m.cleaning = &cleanRun{}
 	for _, st := range states {
 		m.state = st
@@ -134,6 +134,7 @@ func TestAllViewsUseAltScreen(t *testing.T) {
 	}
 	m.state = stateBrowse
 	m.selected["a"] = true
+	m.cfg.Trash.Dir = t.TempDir()
 	m.beginConfirm()
 	if !m.View().AltScreen {
 		t.Error("confirm screen does not use the alt screen")
