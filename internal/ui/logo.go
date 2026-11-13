@@ -84,8 +84,8 @@ func logo(width, height int) string {
 
 // compactLogo is the one-line lockup for narrow or short terminals.
 func compactLogo(v string) string {
-	return titleStyle.Render(" ◈ STORACLAIM ") +
-		chipDim.Render("storage reclaimer  ·  v"+v+" ")
+	return titleStyle.Render(" STORACLAIM ") +
+		chipDim.Render("·  storage reclaimer  ·  v"+v)
 }
 
 // glyphFor is the category marker with a stable width.

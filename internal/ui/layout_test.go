@@ -6,7 +6,11 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/fakihariefnoto/storaclaim/internal/scan"
 )
+
+func scanPhaseSizeForTest() scan.Phase { return scan.PhaseSize }
 
 // Every screen must fit the terminal: a frame taller than the window scrolls
 // the terminal and takes the header with it, which is the bug this guards.
@@ -173,6 +177,22 @@ func TestTargetListShowsActionColumn(t *testing.T) {
 	for _, want := range []string{"trash", "prune"} {
 		if !strings.Contains(content, want) {
 			t.Errorf("target list missing action %q:\n%s", want, content)
+		}
+	}
+}
+
+// The scan screen must say plainly what is happening; the old ASCII glyph was
+// unreadable. It also has to show both phases and the current target.
+func TestScanScreenExplainsPhases(t *testing.T) {
+	m := newModel(nil, nil)
+	m.width, m.height = 90, 26
+	m.scan.phase = scanPhaseSizeForTest()
+	m.scan.done, m.scan.total = 7, 20
+	m.scan.label = "iPhone 17e Simulator"
+	view := ansi.Strip(m.fitScreen(m.centered(m.scanBox())))
+	for _, want := range []string{"SCANNING STORAGE", "finding reclaimable items", "measuring what it weighs", "7 / 20", "%", "iPhone 17e Simulator"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("scan screen missing %q:\n%s", want, view)
 		}
 	}
 }

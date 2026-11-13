@@ -152,8 +152,10 @@ func TestScanViewRenders(t *testing.T) {
 	m.scan.total = 20
 	m.scan.done = 5
 	out := m.View().Content
-	if !strings.Contains(out, "STORACLAIM") {
-		t.Fatalf("logo missing:\n%s", out)
+	for _, want := range []string{"SCANNING STORAGE", "finding reclaimable items", "measuring what it weighs", "q cancels"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("scan screen missing %q:\n%s", want, out)
+		}
 	}
 }
 

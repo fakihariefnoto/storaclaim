@@ -172,8 +172,9 @@ type Model struct {
 	cleaning *cleanRun
 	manifest *model.Manifest
 
-	spinner  int
-	helpFrom state
+	spinner     int
+	scanStarted time.Time
+	helpFrom    state
 }
 
 type tickMsg time.Time
@@ -194,6 +195,7 @@ func newModel(cfg *config.Config, roots []string) *Model {
 
 func (m *Model) startScan() tea.Cmd {
 	m.scan = &scanRun{}
+	m.scanStarted = time.Now()
 	ctx := context.Background()
 	s := scan.New(scan.Options{Config: m.cfg, Roots: m.roots})
 	runner := m.scan
@@ -1027,23 +1029,53 @@ func (m *Model) inspectorContent(width int) string {
 func (m *Model) scanBox() string {
 	phase, done, total, label, _, err, _ := m.scan.snapshot()
 	spin := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}[m.spinner%10]
-	stage := "discovering rules"
-	if phase == scan.PhaseSize {
-		stage = "measuring targets"
-	}
-	boxW := clamp(m.width-8, 40, 76)
-	center := lipgloss.NewStyle().Align(lipgloss.Center).Width(boxW - 4)
-	brand := logo(m.width-4, m.height)
+	boxW := clamp(m.width-8, 46, 78)
+	innerW := boxW - 4
+	center := lipgloss.NewStyle().Align(lipgloss.Center).Width(innerW)
+
 	var b strings.Builder
-	b.WriteString(center.Render(brand) + "\n\n")
-	b.WriteString(center.Render(fmt.Sprintf("%s  %s  %d/%d", cyanStyle.Render(spin), stage, done, total)) + "\n")
-	if label != "" {
-		b.WriteString(center.Render(faintStyle.Render(truncate(label, boxW-8))) + "\n")
+	b.WriteString(center.Render(titleStyle.Render("SCANNING STORAGE")) + "\n")
+	b.WriteString(center.Render(faintStyle.Render("read-only · nothing is changed")) + "\n\n")
+
+	// Step 1: discovery.
+	switch phase {
+	case scan.PhaseDiscover:
+		b.WriteString(" " + cyanStyle.Render(spin) + " " + textStyle.Render(pad("finding reclaimable items", 26)) +
+			pad(fmt.Sprintf("%d / %d", done, total), 9) + "\n")
+	default:
+		b.WriteString(" " + safeStyle.Render("✓") + " " + textStyle.Render(pad("finding reclaimable items", 26)) +
+			faintStyle.Render(pad("done", 9)) + "\n")
+	}
+
+	// Step 2: sizing, with a bar because it is the long part.
+	if phase == scan.PhaseSize {
+		pct := 0
+		if total > 0 {
+			pct = done * 100 / total
+		}
+		barW := clamp(innerW-40, 8, 24)
+		b.WriteString(" " + cyanStyle.Render(spin) + " " + textStyle.Render(pad("measuring what it weighs", 26)) +
+			pad(fmt.Sprintf("%d / %d", done, total), 9) + " " +
+			safeStyle.Render(render.Gauge(int64(done), int64(maxIntInt(total, 1)), barW)) +
+			faintStyle.Render(fmt.Sprintf(" %3d%%", pct)) + "\n")
+	} else {
+		b.WriteString(" " + faintStyle.Render("·") + " " + faintStyle.Render(pad("measuring what it weighs", 26)) +
+			faintStyle.Render(pad("pending", 9)) + "\n")
+	}
+
+	if label != "" && phase == scan.PhaseSize {
+		b.WriteString("\n " + faintStyle.Render("▸ ") + textStyle.Render(truncate(label, innerW-4)) + "\n")
 	}
 	if err != nil {
-		b.WriteString(center.Render(dangerStyle.Render(err.Error())) + "\n")
+		b.WriteString("\n " + dangerStyle.Render(truncate(err.Error(), innerW-2)) + "\n")
 	}
-	b.WriteString("\n" + center.Render(faintStyle.Render("first scan takes a few seconds · q quits")))
+
+	elapsed := ""
+	if !m.scanStarted.IsZero() {
+		elapsed = fmt.Sprintf("%.0fs · ", time.Since(m.scanStarted).Seconds())
+	}
+	b.WriteString("\n" + center.Render(faintStyle.Render(elapsed+"q cancels")))
+
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(colAccent).
