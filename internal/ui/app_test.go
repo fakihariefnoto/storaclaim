@@ -110,6 +110,22 @@ func TestConfirmYClaimsSafePlan(t *testing.T) {
 	if m.state != stateCleaning {
 		t.Fatalf("y did not start cleaning, state = %v", m.state)
 	}
+	waitForClean(t, m)
+}
+
+// waitForClean blocks until the background cleaner finished, so a test's
+// TempDir cleanup cannot race the goroutine.
+func waitForClean(t *testing.T, m *Model) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		_, _, _, _, _, finished := m.cleaning.snapshot()
+		if finished {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("cleaner did not finish")
 }
 
 func TestConfirmNCancels(t *testing.T) {

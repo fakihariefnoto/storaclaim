@@ -47,6 +47,39 @@ simulator you are actually using — so it never takes that one away.
    action is a hand-off to `ocsa`.
 6. **No sudo, no telemetry, no network.**
 
+## First run
+
+The first time you run `storaclaim` with no config, it walks your home folder
+three levels deep, counts project manifests, and asks where to look:
+
+```
+  Welcome to storaclaim.
+  This is the first run, so let's find out what to scan.
+
+  Looking through your home folder (3 levels deep)…
+
+  Languages and tools in use:
+    Flutter         6 projects
+    Node / JS       9 projects
+    React Native    3 projects
+    Go              4 projects
+    Android         2 projects
+    iOS             2 projects
+
+  Suggested scan roots:
+    ~/Projects
+    ~/Documents
+
+  Scan these folders? [Y]es / [e]dit / [n]o:
+```
+
+Only folders that actually contain projects are proposed — `~/Documents` is not
+suggested just because it exists. Answer `e` to type your own list. The result is
+written to `~/.config/storaclaim/config.yaml` with `~` paths, and `storaclaim init`
+re-runs it any time.
+
+Non-interactive runs (`scan --json`, CI) never prompt; they use the defaults.
+
 ## Install
 
 ```sh

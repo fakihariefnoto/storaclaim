@@ -49,6 +49,9 @@ Run with no arguments to open the TUI.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := ensureSetup(); err != nil {
+				return err
+			}
 			return runTUI()
 		},
 	}
@@ -70,6 +73,7 @@ Run with no arguments to open the TUI.`,
 		newRulesCmd(),
 		newDoctorCmd(),
 		newUsageCmd(),
+		newInitCmd(),
 		newVersionCmd(),
 	)
 	return root

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
@@ -19,6 +20,10 @@ type cacheEntry struct {
 type cacheFile struct {
 	Version int                   `json:"version"`
 	Entries map[string]cacheEntry `json:"entries"`
+
+	// sizeAll measures targets concurrently, so every read and write goes
+	// through this mutex. Without it the map is a fatal concurrent map write.
+	mu sync.Mutex
 }
 
 func cachePath() string {
@@ -42,6 +47,8 @@ func loadCache() *cacheFile {
 }
 
 func (c *cacheFile) get(path string, mod time.Time) (Size, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	e, ok := c.Entries[path]
 	if !ok || e.Mod != mod.UnixNano() {
 		return Size{}, false
@@ -50,10 +57,14 @@ func (c *cacheFile) get(path string, mod time.Time) (Size, bool) {
 }
 
 func (c *cacheFile) put(path string, mod time.Time, s Size) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.Entries[path] = cacheEntry{Mod: mod.UnixNano(), Bytes: s.Bytes, Files: s.Files}
 }
 
 func (c *cacheFile) save() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if err := os.MkdirAll(filepath.Dir(cachePath()), 0o755); err != nil {
 		return
 	}

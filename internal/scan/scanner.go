@@ -235,8 +235,9 @@ func (s *Scanner) sizeAll(ctx context.Context, targets []*model.Target, send fun
 			}
 			mu.Lock()
 			done++
+			current := done
 			mu.Unlock()
-			send(Event{Phase: PhaseSize, Done: done, Total: len(targets), Target: t})
+			send(Event{Phase: PhaseSize, Done: current, Total: len(targets), Target: t})
 		}(t)
 	}
 	wg.Wait()
