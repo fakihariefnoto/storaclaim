@@ -4,16 +4,30 @@
 
 ## Screenshots
 
+### macOS menu bar app
+
 <p align="center">
-  <img src="docs/screenshots/cli-scanning.png" alt="storaclaim scanning developer storage" width="760"><br>
+  <a href="gui/docs/screenshots/popover.png"><img src="gui/docs/screenshots/popover.png" alt="StoraClaim popover overview" width="280"></a>
+  &nbsp;&nbsp;
+  <a href="gui/docs/screenshots/claim-detail.png"><img src="gui/docs/screenshots/claim-detail.png" alt="Claim confirmation" width="280"></a><br>
+  <sub>Popover overview &nbsp;·&nbsp; Claim confirmation</sub>
+</p>
+
+### Terminal UI
+
+<p align="center">
+  <a href="docs/screenshots/cli-menu.png"><img src="docs/screenshots/cli-menu.png" alt="storaclaim decisions screen" width="700"></a><br>
+  <sub>Menu: targets that can be reclaimed, split by risk</sub>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/cli-scanning.png"><img src="docs/screenshots/cli-scanning.png" alt="storaclaim scanning developer storage" width="700"></a><br>
   <sub>Scanning: read-only discovery and sizing</sub>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/cli-menu.png" alt="storaclaim decisions screen" width="370">
-  &nbsp;&nbsp;
-  <img src="docs/screenshots/cli-review.png" alt="storaclaim review screen" width="370"><br>
-  <sub>Left: decisions screen. Right: target review.</sub>
+  <a href="docs/screenshots/cli-review.png"><img src="docs/screenshots/cli-review.png" alt="storaclaim target review screen" width="700"></a><br>
+  <sub>Review: categories, targets, and target detail</sub>
 </p>
 
 ## Install
