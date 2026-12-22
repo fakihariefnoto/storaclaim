@@ -132,6 +132,16 @@ The TUI runs in the alternate screen, so it owns the window and your shell histo
 | OpenCode | Delegated to [`ocsa`](https://github.com/fakihariefnoto/ocsa); reported, never touched |
 | Containers | Rancher Desktop VM, Colima, minikube cache |
 
+## Roadmap
+
+The scanner currently covers the ecosystems listed above. Future development focuses on broader language and container coverage:
+
+- **Docker**: images, stopped containers, build cache, dangling layers, and unused volumes.
+- **Containers**: Podman, OrbStack, containerd, kind/k3d clusters, and Helm caches.
+- **More languages**: Python (`venv`, pip, uv, poetry), Java/Kotlin (Gradle, Maven), .NET/NuGet, PHP/Composer, Ruby/Bundler, Elixir, and C/C++ toolchains.
+- **Editors and AI tools**: JetBrains IDEs, Zed, Neovim plugin caches, Ollama models, Hugging Face caches, and PyTorch artifacts.
+- **GUI**: app icon, notarized DMG, launch at login, and a danger-claim flow with typed confirmation.
+
 ## OpenCode storage with ocsa
 
 OpenCode stores conversations in a SQLite file that grows over time; [ocsa](https://github.com/fakihariefnoto/ocsa) owns its cleanup. When `ocsa` is installed (or `integrations.ocsa_binary` points to it), the scan includes an `ai.opencode.delegated` target shown as **OpenCode (managed by ocsa)** in the TUI and GUI:
