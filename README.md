@@ -4,12 +4,17 @@
 
 ## Screenshots
 
-> Placeholder: save the TUI decisions screen to `docs/screenshots/tui.png` and the macOS popover to `gui/docs/screenshots/popover.png`.
+<p align="center">
+  <img src="docs/screenshots/cli-scanning.png" alt="storaclaim scanning developer storage" width="760"><br>
+  <sub>Scanning: read-only discovery and sizing</sub>
+</p>
 
-<!--
-![storaclaim TUI decisions screen](docs/screenshots/tui.png)
-![StoraClaim GUI popover](gui/docs/screenshots/popover.png)
--->
+<p align="center">
+  <img src="docs/screenshots/cli-menu.png" alt="storaclaim decisions screen" width="370">
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/cli-review.png" alt="storaclaim review screen" width="370"><br>
+  <sub>Left: decisions screen. Right: target review.</sub>
+</p>
 
 ## Install
 

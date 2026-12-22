@@ -6,12 +6,19 @@ The app is a thin SwiftUI front end. Scanning, safety guards, trash moves, and r
 
 ## Screenshots
 
-> Placeholder: save the popover stats screenshot to `docs/screenshots/popover.png` and the history screen to `docs/screenshots/history.png`.
+<p align="center">
+  <a href="docs/screenshots/popover.png"><img src="docs/screenshots/popover.png" alt="StoraClaim popover overview" width="300"></a>
+  &nbsp;&nbsp;
+  <a href="docs/screenshots/claim-detail.png"><img src="docs/screenshots/claim-detail.png" alt="Claim confirmation" width="300"></a><br>
+  <sub>Popover overview &nbsp;·&nbsp; Claim confirmation</sub>
+</p>
 
-<!--
-![StoraClaim popover](docs/screenshots/popover.png)
-![History screen](docs/screenshots/history.png)
--->
+<p align="center">
+  <a href="docs/screenshots/claim-progress.png"><img src="docs/screenshots/claim-progress.png" alt="Claim in progress" width="300"></a>
+  &nbsp;&nbsp;
+  <a href="docs/screenshots/targets-review.png"><img src="docs/screenshots/targets-review.png" alt="Targets filtered to Review" width="300"></a><br>
+  <sub>Claim in progress &nbsp;·&nbsp; Targets: Review filter</sub>
+</p>
 
 ## Install
 
