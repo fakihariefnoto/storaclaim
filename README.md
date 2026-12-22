@@ -1,15 +1,17 @@
 # storaclaim
 
-`storaclaim` finds developer storage on macOS that can be regenerated, explains what each byte costs to lose, and moves it to a restorable trash. It covers build trees, package caches, simulators, editor leftovers, and agent sessions, then delegates OpenCode's SQLite storage to [ocsa](https://github.com/fakihariefnoto/ocsa).
+`storaclaim` finds developer storage on macOS that can be regenerated, explains what each byte costs to lose, and moves it to a restorable trash.
+
+It scans build trees, package caches, simulators, editor leftovers, and agent sessions across common toolchains, then delegates OpenCode's SQLite storage to [ocsa](https://github.com/fakihariefnoto/ocsa). Use it from the terminal as a TUI or from the macOS menu bar with the [GUI](gui/README.md).
 
 ## Screenshots
 
 ### macOS menu bar app
 
 <p align="center">
-  <a href="gui/docs/screenshots/popover.png"><img src="gui/docs/screenshots/popover.png" alt="StoraClaim popover overview" width="280"></a>
+  <a href="gui/docs/screenshots/popover.png"><img src="gui/docs/screenshots/popover.png" alt="StoraClaim popover overview" width="300"></a>
   &nbsp;&nbsp;
-  <a href="gui/docs/screenshots/claim-detail.png"><img src="gui/docs/screenshots/claim-detail.png" alt="Claim confirmation" width="280"></a><br>
+  <a href="gui/docs/screenshots/claim-detail.png"><img src="gui/docs/screenshots/claim-detail.png" alt="Claim confirmation" width="300"></a><br>
   <sub>Popover overview &nbsp;·&nbsp; Claim confirmation</sub>
 </p>
 
@@ -32,7 +34,9 @@
 
 ## Install
 
-Install the CLI with Homebrew:
+### 1. Install the CLI
+
+With Homebrew:
 
 ```sh
 brew install fakihariefnoto/tap/storaclaim
@@ -44,50 +48,43 @@ Or with Go:
 go install github.com/fakihariefnoto/storaclaim@latest
 ```
 
-For OpenCode cleanup, optionally install [ocsa](https://github.com/fakihariefnoto/ocsa):
+Verify:
+
+```sh
+storaclaim version
+```
+
+### 2. Optional: install ocsa for OpenCode
+
+If you use [OpenCode](https://opencode.ai), install [ocsa](https://github.com/fakihariefnoto/ocsa) so the scan reports OpenCode's reclaimable SQLite storage:
 
 ```sh
 brew tap fakihariefnoto/tap
 brew install fakihariefnoto/tap/ocsa
+# or: go install github.com/fakihariefnoto/ocsa@latest
 ```
 
-### macOS menu bar app
+`ocsa` is optional; without it, everything else works and the OpenCode row is omitted.
 
-The native GUI lives in [`gui/`](gui/README.md). It shows disk usage, reclaimable totals, risk breakdown, ecosystem bars, targets, and action history (undoable vs permanently deleted) from `storaclaim scan --json`. OpenCode storage stays delegated to `ocsa` and is never touched by the GUI.
+### 3. Build the macOS menu bar app
 
-Build and install from the repo root (macOS 14+, Swift 6):
+The native GUI shows the same scan in a popover with risk breakdown, ecosystem bars, targets, and action history. Requirements: macOS 14 or newer, Xcode or Swift 6 command line tools.
 
 ```sh
+git clone https://github.com/fakihariefnoto/storaclaim.git
+cd storaclaim
 make gui-app
 cp -R gui/dist/StoraClaim.app /Applications/
 open /Applications/StoraClaim.app
 ```
 
-See [`gui/README.md`](gui/README.md) for setup, usage, and safety details.
+From inside `gui/`, run `make app` instead. See [`gui/README.md`](gui/README.md) for GUI setup, usage, history, and safety details.
 
-## What it scans
+## Using storaclaim
 
-| Ecosystem | Examples |
-|---|---|
-| Apple / Xcode | Simulator devices and runtimes, `iOS DeviceSupport`, `DerivedData`, `Previews`, Archives, SwiftPM caches |
-| Flutter / Dart | `build/`, `.dart_tool/`, `ios/Pods`, `android/.gradle`, pub cache, dart server |
-| React Native / Expo | `ios/Pods`, `ios/build`, Android build, Metro cache, `.expo`, watchman |
-| Android | SDK NDK, platforms, build-tools, AVD snapshots, Gradle caches, Genymotion images |
-| Go | Module cache, build cache |
-| Node / JS | `node_modules`, `.next`, `.nuxt`, `.svelte-kit`, npm, pnpm, bun, and yarn caches |
-| Rust | `target/`, cargo registry, git checkouts |
-| Editors | VS Code, Cursor, Windsurf obsolete extension versions and caches |
-| AI agents | Claude Code, Codex, pi, and Kilo leftovers; transcripts are danger-risk and age-bounded |
-| OpenCode | Delegated to [`ocsa`](https://github.com/fakihariefnoto/ocsa); reported, never touched |
-| Containers | Rancher Desktop VM, Colima, minikube cache |
+Run `storaclaim` with no arguments. On first run it starts a setup wizard that looks through your home folder three levels deep, counts project manifests, and suggests scan roots that contain projects. Choose `e` to enter your own list. The wizard saves `~/.config/storaclaim/config.yaml` with `~` paths; rerun it with `storaclaim init`. Non-interactive commands such as `scan --json` use defaults and never prompt.
 
-## First run
-
-Running `storaclaim` with no config starts a setup wizard. It looks through your home folder three levels deep, counts project manifests, and suggests scan roots that actually contain projects. Choose `e` to enter your own list. The wizard saves `~/.config/storaclaim/config.yaml` with `~` paths; rerun it with `storaclaim init`. Non-interactive commands such as `scan --json` use defaults and never prompt.
-
-## Usage
-
-Run `storaclaim` with no arguments to open the TUI. After a scan it opens on the decisions screen: `c` claims the safe bytes, `enter` reviews every target, and `y` / `n` confirms. A plan that touches danger-risk data requires typing `RECLAIM`, so a stray keypress cannot remove transcripts.
+After a scan, the TUI opens on the decisions screen. Press `c` to claim the safe bytes, `enter` to review every target, and `y` / `n` to confirm. A plan that touches danger-risk data requires typing `RECLAIM`, so a stray keypress cannot remove transcripts.
 
 ```sh
 storaclaim                         # interactive TUI
@@ -119,14 +116,45 @@ Flags: `--root`, `--category`, `--platform ios|android`, `--min-size 500MB`, `--
 
 The TUI runs in the alternate screen, so it owns the window and your shell history stays intact.
 
-## Safety model
+## What it scans
 
-1. **Dry run by default**: `clean` prints the plan; nothing moves without `--apply`.
-2. **Guards**: every target declares allowed roots, a required base name, and forbidden segments. The planner validates all of it before work starts.
-3. **Trash, not delete**: targets move to `~/.Trash/StoraClaim/<session>/` with a manifest. `storaclaim restore --session latest` puts them back.
-4. **Protected devices**: the simulator, AVD, or Genymotion device you actually use is resolved from four signals (running now, pinned, most recently used, referenced by a project) and never reclaimed. Booted-now is absolute.
-5. **Delegated data is untouched**: guards reject OpenCode paths; `storaclaim` only hands off to `ocsa`.
-6. **Local only**: no sudo, no telemetry, no network.
+| Ecosystem | Examples |
+|---|---|
+| Apple / Xcode | Simulator devices and runtimes, `iOS DeviceSupport`, `DerivedData`, Previews, Archives, SwiftPM caches |
+| Flutter / Dart | `build/`, `.dart_tool/`, `ios/Pods`, `android/.gradle`, pub cache, dart server |
+| React Native / Expo | `ios/Pods`, `ios/build`, Android build, Metro cache, `.expo`, watchman |
+| Android | SDK NDK, platforms, build-tools, AVD snapshots, Gradle caches, Genymotion images |
+| Go | Module cache, build cache |
+| Node / JS | `node_modules`, `.next`, `.nuxt`, `.svelte-kit`, npm, pnpm, bun, and yarn caches |
+| Rust | `target/`, cargo registry, git checkouts |
+| Editors | VS Code, Cursor, Windsurf obsolete extension versions and caches |
+| AI agents | Claude Code, Codex, pi, and Kilo leftovers; transcripts are danger-risk and age-bounded |
+| OpenCode | Delegated to [`ocsa`](https://github.com/fakihariefnoto/ocsa); reported, never touched |
+| Containers | Rancher Desktop VM, Colima, minikube cache |
+
+## OpenCode storage with ocsa
+
+OpenCode stores conversations in a SQLite file that grows over time; [ocsa](https://github.com/fakihariefnoto/ocsa) owns its cleanup. When `ocsa` is installed (or `integrations.ocsa_binary` points to it), the scan includes an `ai.opencode.delegated` target shown as **OpenCode (managed by ocsa)** in the TUI and GUI:
+
+- Included in the **delegated** total, with reclaimable database, WAL, and snapshot bytes from `ocsa status --json`.
+- Report-only: `storaclaim` guards reject OpenCode paths and never modify them.
+- Reclaim it with `ocsa` → **Claim storage**, or `ocsa claim`.
+
+Control detection in `~/.config/storaclaim/config.yaml`:
+
+```yaml
+integrations:
+  ocsa: auto          # auto (default) or never
+  ocsa_binary: ocsa   # custom path if not on PATH
+```
+
+## Safety
+
+- **Dry run by default**: `clean` prints the plan; nothing moves without `--apply`.
+- **Guards**: every target declares allowed roots, a required base name, and forbidden segments. The planner validates all of it before work starts.
+- **Trash, not delete**: targets move to `~/.Trash/StoraClaim/<session>/` with a manifest. `storaclaim restore --session latest` puts them back.
+- **Protected devices**: the simulator, AVD, or Genymotion device you actually use is resolved from four signals (running now, pinned, most recently used, referenced by a project) and never reclaimed. Booted-now is absolute.
+- **Local only**: no sudo, no telemetry, no network.
 
 ## Configuration
 
@@ -156,17 +184,34 @@ trash:
 
 ## Development
 
+From the repository root:
+
 ```sh
 make build      # build ./storaclaim
 make test       # go test -race ./...
 make check      # fmt, vet, lint, test
 make snapshot   # GoReleaser dry run into dist/
+
+make gui-build  # debug build of the macOS GUI
+make gui-test   # 58 Swift Testing tests
+make gui-run    # launch the GUI from source
 make gui-app    # build gui/dist/StoraClaim.app
-make gui-test   # run the Swift GUI tests
 ```
 
-Requires Go 1.26 for the CLI (Charm v2 stack) and Swift 6 with Xcode tools for the GUI. See [PLAN.md](PLAN.md), [RELEASING.md](RELEASING.md), and [gui/PLAN.md](gui/PLAN.md).
+```text
+cmd/        CLI commands and TUI entrypoint
+internal/   Scanner, rules, planner, trash, render, UI
+gui/        Native macOS menu bar app (see gui/README.md)
+docs/       README screenshots
+scripts/    Release helpers
+```
 
-## License
+Requires Go 1.26 for the CLI (Charm v2 stack) and Swift 6 with Xcode tools for the GUI.
 
-MIT
+## Links
+
+- [macOS GUI README](gui/README.md)
+- [ocsa: OpenCode Storage Analytics](https://github.com/fakihariefnoto/ocsa)
+- [Design notes](PLAN.md)
+- [Release process](RELEASING.md)
+- [License](LICENSE): MIT
