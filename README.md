@@ -1,187 +1,113 @@
 # storaclaim
 
-**A CLI helper tool to claim storage and any related to development, made for a
-Developer who use Mac.**
+`storaclaim` finds developer storage on macOS that can be regenerated, explains what each byte costs to lose, and moves it to a restorable trash. It covers build trees, package caches, simulators, editor leftovers, and agent sessions, then delegates OpenCode's SQLite storage to [ocsa](https://github.com/fakihariefnoto/ocsa).
 
-Generic cleaners see bytes. `storaclaim` sees intent: it knows which 3.6G `build/`
-directory is regenerable by `flutter build`, which iOS `DeviceSupport` bundle is
-stale, which editor extension versions were left behind by an update, and which
-simulator you are actually using — so it never takes that one away.
+## Screenshots
 
-```
-███████╗████████╗ ██████╗ ██████╗  █████╗  ██████╗██╗      █████╗ ██╗███╗   ███╗
-██╔════╝╚══██╔══╝██╔═══██╗██╔══██╗██╔══██╗██╔════╝██║     ██╔══██╗██║████╗ ████║
-███████╗   ██║   ██║   ██║██████╔╝███████║██║     ██║     ███████║██║██╔████╔██║
-╚════██║   ██║   ██║   ██║██╔══██╗██╔══██║██║     ██║     ██╔══██║██║██║╚██╔╝██║
-███████║   ██║   ╚██████╔╝██║  ██║██║  ██║╚██████╗███████╗██║  ██║██║██║ ╚═╝ ██║
-╚══════╝   ╚═╝    ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝ ╚═════╝╚══════╝╚═╝  ╚═╝╚═╝╚═╝     ╚═╝
-```
+> Placeholder: save the TUI decisions screen to `docs/screenshots/tui.png` and the macOS popover to `gui/docs/screenshots/popover.png`.
 
-## What it covers
-
-| Ecosystem | Examples |
-|---|---|
-| Apple / Xcode | simulator devices **and runtimes**, `iOS DeviceSupport`, `DerivedData`, `Previews`, Archives, SwiftPM caches |
-| Flutter / Dart | `build/`, `.dart_tool/`, `ios/Pods`, `android/.gradle`, pub cache, dart server |
-| React Native / Expo | `ios/Pods`, `ios/build`, Android build, Metro cache, `.expo`, watchman |
-| Android | SDK NDK/platforms/build-tools, AVD snapshots, Gradle caches, Genymotion images |
-| Go | module cache, build cache |
-| Node / JS | `node_modules`, `.next`/`.nuxt`/`.svelte-kit`, npm/pnpm/bun/yarn caches |
-| Rust | `target/`, cargo registry and git checkouts |
-| Editors | VS Code / Cursor / Windsurf obsolete extension versions and caches |
-| AI agents | Claude Code, Codex, pi, Kilo leftovers — transcripts are danger-risk and age-bounded |
-| OpenCode | **delegated to [`ocsa`](https://github.com/fakihariefnoto/ocsa)** — reported, never touched |
-| Containers | Rancher Desktop VM, Colima, minikube cache |
-
-## Safety model
-
-1. **Dry run is the default.** `clean` prints the plan; nothing moves without `--apply`.
-2. **Guards.** Every target declares allowed roots, a required base name, and forbidden
-   segments. The planner validates all of it before any work starts.
-3. **Trash, not delete.** Targets move to `~/.Trash/StoraClaim/<session>/` with a manifest.
-   `storaclaim restore --session latest` puts everything back.
-4. **Protected devices.** The simulator/AVD/Genymotion device you actually use is resolved
-   from four signals (running now, pinned, most recently used, referenced by a project) and
-   never reclaimed. Booted-now is absolute.
-5. **Delegated data is untouchable.** OpenCode paths are rejected by the guard; the only
-   action is a hand-off to `ocsa`.
-6. **No sudo, no telemetry, no network.**
-
-## First run
-
-The first time you run `storaclaim` with no config, it walks your home folder
-three levels deep, counts project manifests, and asks where to look:
-
-```
-  Welcome to storaclaim.
-  This is the first run, so let's find out what to scan.
-
-  Looking through your home folder (3 levels deep)…
-
-  Languages and tools in use:
-    Flutter         6 projects
-    Node / JS       9 projects
-    React Native    3 projects
-    Go              4 projects
-    Android         2 projects
-    iOS             2 projects
-
-  Suggested scan roots:
-    ~/Projects
-    ~/Documents
-
-  Scan these folders? [Y]es / [e]dit / [n]o:
-```
-
-Only folders that actually contain projects are proposed — `~/Documents` is not
-suggested just because it exists. Answer `e` to type your own list. The result is
-written to `~/.config/storaclaim/config.yaml` with `~` paths, and `storaclaim init`
-re-runs it any time.
-
-Non-interactive runs (`scan --json`, CI) never prompt; they use the defaults.
+<!--
+![storaclaim TUI decisions screen](docs/screenshots/tui.png)
+![StoraClaim GUI popover](gui/docs/screenshots/popover.png)
+-->
 
 ## Install
+
+Install the CLI with Homebrew:
 
 ```sh
 brew install fakihariefnoto/tap/storaclaim
 ```
 
-or
+Or with Go:
 
 ```sh
 go install github.com/fakihariefnoto/storaclaim@latest
 ```
 
-## macOS GUI
-
-A native menu bar app lives in [`gui/`](gui/README.md). It shows disk usage,
-reclaimable totals, safe/review/danger breakdown, ecosystem bars, and targets
-from `storaclaim scan --json` — claim safe storage or individual safe/review
-targets, and review action history showing what is still undoable versus
-permanently deleted. OpenCode's SQLite storage stays delegated to
-[`ocsa`](https://github.com/fakihariefnoto/ocsa) and is never touched by the
-GUI.
-
-Build everything from the repo root (macOS 14+, Swift 6):
+For OpenCode cleanup, optionally install [ocsa](https://github.com/fakihariefnoto/ocsa):
 
 ```sh
-make gui-app      # builds gui/dist/StoraClaim.app
-make gui-test     # Swift core tests
-make gui-run      # launch from source
+brew tap fakihariefnoto/tap
+brew install fakihariefnoto/tap/ocsa
 ```
 
-Install the CLI first, then copy the app to `/Applications`:
+### macOS menu bar app
+
+The native GUI lives in [`gui/`](gui/README.md). It shows disk usage, reclaimable totals, risk breakdown, ecosystem bars, targets, and action history (undoable vs permanently deleted) from `storaclaim scan --json`. OpenCode storage stays delegated to `ocsa` and is never touched by the GUI.
+
+Build and install from the repo root (macOS 14+, Swift 6):
 
 ```sh
+make gui-app
 cp -R gui/dist/StoraClaim.app /Applications/
 open /Applications/StoraClaim.app
 ```
 
-Full setup, usage, history, and safety details: [`gui/README.md`](gui/README.md).
+See [`gui/README.md`](gui/README.md) for setup, usage, and safety details.
 
-## The flow
+## What it scans
 
-The TUI opens on the **decisions screen** the moment a scan finishes — no menu
-hunting:
+| Ecosystem | Examples |
+|---|---|
+| Apple / Xcode | Simulator devices and runtimes, `iOS DeviceSupport`, `DerivedData`, `Previews`, Archives, SwiftPM caches |
+| Flutter / Dart | `build/`, `.dart_tool/`, `ios/Pods`, `android/.gradle`, pub cache, dart server |
+| React Native / Expo | `ios/Pods`, `ios/build`, Android build, Metro cache, `.expo`, watchman |
+| Android | SDK NDK, platforms, build-tools, AVD snapshots, Gradle caches, Genymotion images |
+| Go | Module cache, build cache |
+| Node / JS | `node_modules`, `.next`, `.nuxt`, `.svelte-kit`, npm, pnpm, bun, and yarn caches |
+| Rust | `target/`, cargo registry, git checkouts |
+| Editors | VS Code, Cursor, Windsurf obsolete extension versions and caches |
+| AI agents | Claude Code, Codex, pi, and Kilo leftovers; transcripts are danger-risk and age-bounded |
+| OpenCode | Delegated to [`ocsa`](https://github.com/fakihariefnoto/ocsa); reported, never touched |
+| Containers | Rancher Desktop VM, Colima, minikube cache |
 
-```
-  ███████╗████████╗ ██████╗ ██████╗  █████╗  ██████╗ ...
-  developer storage reclaimer · v0.1.0
+## First run
 
-  ██████████████████████████████░░░░  430.0G / 460.0G · 93%
-  free 30.0G
+Running `storaclaim` with no config starts a setup wizard. It looks through your home folder three levels deep, counts project manifests, and suggests scan roots that actually contain projects. Choose `e` to enter your own list. The wizard saves `~/.config/storaclaim/config.yaml` with `~` paths; rerun it with `storaclaim init`. Non-interactive commands such as `scan --json` use defaults and never prompt.
 
-  28 targets can give back 40.6G
+## Usage
 
-    ● safe    17.9G   regenerable, nothing lost
-    ◐ review  22.7G   re-download or rebuild
-    ○ danger   1.2G   user data, never preselected
-
-  recommended: claim the 17.9G of safe items first.
-
-  c claim safe now    enter review targets    q quit
-```
-
-- **`c`** — claim only the safe bytes, immediately.
-- **`enter`** — browse every target with sizes, risk, action and a plain-language
-  explanation of what each claim does.
-- **`y` / `n`** in the confirmation dialog. A plan that touches danger-risk data
-  requires typing `RECLAIM` instead, so a stray keypress cannot delete your
-  transcripts.
-
-## Use
+Run `storaclaim` with no arguments to open the TUI. After a scan it opens on the decisions screen: `c` claims the safe bytes, `enter` reviews every target, and `y` / `n` confirms. A plan that touches danger-risk data requires typing `RECLAIM`, so a stray keypress cannot remove transcripts.
 
 ```sh
-storaclaim                     # interactive TUI
-storaclaim scan                # report only
-storaclaim scan --json         # machine-readable, schema v1
-storaclaim clean               # dry run of the selection
+storaclaim                         # interactive TUI
+storaclaim scan                    # report only
+storaclaim scan --json             # machine-readable report, schema v1
+storaclaim clean                   # dry run of the selection
 storaclaim clean --safe-only --apply
 storaclaim restore --session latest
-storaclaim doctor              # toolchains, agents, protected devices
+storaclaim doctor                  # toolchains, agents, protected devices
 ```
 
-Useful flags: `--root`, `--category`, `--platform ios|android`, `--min-size 500MB`,
-`--older-than 30d`, `--all`.
+Flags: `--root`, `--category`, `--platform ios|android`, `--min-size 500MB`, `--older-than 30d`, `--all`.
 
 ### TUI keys
 
 | Key | Action |
 |---|---|
-| `↑ ↓ j k` | move |
-| `tab` | switch pane (categories ↔ targets) |
-| `enter` | open details (then `c` claims that target) |
-| `space` | select / unselect |
-| `c` | claim selected, or the focused target (type `RECLAIM`) |
-| `s` / `a` | select safe in category / everywhere |
-| `u` | clear selection |
-| `o` | open the owning tool (`ocsa`) |
-| `r` | rescan |
-| `?` | help |
-| `q` | quit |
+| `↑` `↓` `j` `k` | Move |
+| `tab` | Switch between categories and targets |
+| `enter` | Open details; then `c` claims the focused target |
+| `space` | Select or unselect |
+| `c` | Claim the selection, or the focused target |
+| `s` / `a` | Select safe targets in the category / everywhere |
+| `u` | Clear the selection |
+| `o` | Open the owning tool (`ocsa`) |
+| `r` | Rescan |
+| `?` | Help |
+| `q` | Quit |
 
-The TUI runs in the alternate screen, so it owns the whole window and your
-shell history stays where it was.
+The TUI runs in the alternate screen, so it owns the window and your shell history stays intact.
+
+## Safety model
+
+1. **Dry run by default**: `clean` prints the plan; nothing moves without `--apply`.
+2. **Guards**: every target declares allowed roots, a required base name, and forbidden segments. The planner validates all of it before work starts.
+3. **Trash, not delete**: targets move to `~/.Trash/StoraClaim/<session>/` with a manifest. `storaclaim restore --session latest` puts them back.
+4. **Protected devices**: the simulator, AVD, or Genymotion device you actually use is resolved from four signals (running now, pinned, most recently used, referenced by a project) and never reclaimed. Booted-now is absolute.
+5. **Delegated data is untouched**: guards reject OpenCode paths; `storaclaim` only hands off to `ocsa`.
+6. **Local only**: no sudo, no telemetry, no network.
 
 ## Configuration
 
@@ -191,6 +117,9 @@ shell history stays where it was.
 roots: [~/Projects, ~/Documents, ~/go]
 depth: 6
 min_size: 500MB
+ignore:
+  - ~/Library/CloudStorage/**
+  - ~/Documents/archive/**
 device_keep:
   ios_udids: []
   avds: []
@@ -209,15 +138,16 @@ trash:
 ## Development
 
 ```sh
-make build      # ./storaclaim
+make build      # build ./storaclaim
 make test       # go test -race ./...
 make check      # fmt, vet, lint, test
-make snapshot   # goreleaser dry run into dist/
+make snapshot   # GoReleaser dry run into dist/
+make gui-app    # build gui/dist/StoraClaim.app
+make gui-test   # run the Swift GUI tests
 ```
 
-Requires Go 1.26 (the Charm v2 stack). See [PLAN.md](PLAN.md) for the design and
-[RELEASING.md](RELEASING.md) for the release process.
+Requires Go 1.26 for the CLI (Charm v2 stack) and Swift 6 with Xcode tools for the GUI. See [PLAN.md](PLAN.md), [RELEASING.md](RELEASING.md), and [gui/PLAN.md](gui/PLAN.md).
 
-## Licence
+## License
 
 MIT
