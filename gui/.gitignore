@@ -1,0 +1,14 @@
+# macOS
+.DS_Store
+
+# Swift Package Manager / Xcode
+.build/
+.swiftpm/
+xcuserdata/
+*.xcuserstate
+DerivedData/
+*.dSYM
+*.dSYM.zip
+
+# Build artifacts
+dist/

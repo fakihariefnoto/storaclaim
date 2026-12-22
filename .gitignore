@@ -12,3 +12,8 @@ coverage.html
 
 # Local scan cache
 .storaclaim-cache/
+
+# macOS GUI build output (also covered by gui/.gitignore)
+gui/.build/
+gui/.swiftpm/
+gui/dist/

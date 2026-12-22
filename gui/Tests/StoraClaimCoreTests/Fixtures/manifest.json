@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "session": "20261221-111949",
+  "created": "2026-12-21T04:19:52.476944Z",
+  "entries": [
+    {
+      "id": "161f4b09a554",
+      "rule_id": "android.gradle",
+      "path": "/Users/test/.gradle/caches",
+      "trash": "/Users/test/.Trash/StoraClaim/20261221-111949/Users/test/.gradle/caches",
+      "bytes": 2115334144,
+      "action": "delete",
+      "risk": "review",
+      "outcome": "trashed"
+    },
+    {
+      "id": "a1b2c3d4e5f6",
+      "rule_id": "apple.xcode.deriveddata",
+      "path": "/Users/test/Library/Developer/Xcode/DerivedData",
+      "trash": "/Users/test/.Trash/StoraClaim/20261221-111949/Users/test/Library/Developer/Xcode/DerivedData",
+      "bytes": 1000,
+      "action": "delete",
+      "risk": "safe",
+      "kept": "",
+      "outcome": "deleted"
+    },
+    {
+      "id": "f6a7b8c9d0e1",
+      "rule_id": "rust.cargo.target",
+      "path": "/Users/test/Projects/secret/target",
+      "trash": "/Users/test/.Trash/StoraClaim/20261221-111949/Users/test/Projects/secret/target",
+      "bytes": 500,
+      "action": "delete",
+      "risk": "review",
+      "outcome": "failed",
+      "error": "permission denied"
+    }
+  ]
+}

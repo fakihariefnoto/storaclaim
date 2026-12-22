@@ -92,6 +92,33 @@ or
 go install github.com/fakihariefnoto/storaclaim@latest
 ```
 
+## macOS GUI
+
+A native menu bar app lives in [`gui/`](gui/README.md). It shows disk usage,
+reclaimable totals, safe/review/danger breakdown, ecosystem bars, and targets
+from `storaclaim scan --json` — claim safe storage or individual safe/review
+targets, and review action history showing what is still undoable versus
+permanently deleted. OpenCode's SQLite storage stays delegated to
+[`ocsa`](https://github.com/fakihariefnoto/ocsa) and is never touched by the
+GUI.
+
+Build everything from the repo root (macOS 14+, Swift 6):
+
+```sh
+make gui-app      # builds gui/dist/StoraClaim.app
+make gui-test     # Swift core tests
+make gui-run      # launch from source
+```
+
+Install the CLI first, then copy the app to `/Applications`:
+
+```sh
+cp -R gui/dist/StoraClaim.app /Applications/
+open /Applications/StoraClaim.app
+```
+
+Full setup, usage, history, and safety details: [`gui/README.md`](gui/README.md).
+
 ## The flow
 
 The TUI opens on the **decisions screen** the moment a scan finishes — no menu

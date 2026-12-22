@@ -63,6 +63,31 @@ snapshot: ## Build release artifacts into dist/ without publishing
 release: ## Tag and release, updating the Homebrew tap; V=minor (or patch|major|1.2.3)
 	./scripts/release.sh $(V)
 
+# macOS GUI (see gui/README.md)
+
+.PHONY: gui
+gui: gui-app ## Build the macOS GUI app (alias for gui-app)
+
+.PHONY: gui-build
+gui-build: ## Build the macOS GUI (debug)
+	$(MAKE) -C gui build
+
+.PHONY: gui-test
+gui-test: ## Run the macOS GUI tests
+	$(MAKE) -C gui test
+
+.PHONY: gui-run
+gui-run: ## Launch the macOS GUI from source
+	$(MAKE) -C gui run
+
+.PHONY: gui-app
+gui-app: ## Build gui/dist/StoraClaim.app
+	$(MAKE) -C gui app
+
+.PHONY: gui-clean
+gui-clean: ## Remove macOS GUI build artifacts
+	$(MAKE) -C gui clean
+
 .PHONY: help
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \

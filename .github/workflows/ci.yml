@@ -50,6 +50,21 @@ jobs:
         with:
           version: latest
 
+  gui:
+    name: gui
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Swift version
+        run: swift --version
+
+      - name: Test macOS GUI
+        run: make gui-test
+
+      - name: Package macOS GUI app
+        run: make gui-app
+
   coverage:
     name: coverage
     runs-on: ubuntu-latest
